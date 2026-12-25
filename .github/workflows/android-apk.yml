@@ -127,7 +127,7 @@ jobs:
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs "$APK" | tee "$RUNNER_TEMP/cert.txt"
           # Pinned: the certificate every installed copy of Kayf already has.
-          EXPECTED=3a192e101df746845934a31f536f2cb95325232c0e639ff940ad65a92f538b28
+          EXPECTED=689c378f614d42c6b9b706d6b5191d1597204b676434f772f7f13a0a8fc2248f
           grep -qi "SHA-256 digest: $EXPECTED" "$RUNNER_TEMP/cert.txt" || { echo "::error::APK is not signed with the release key"; exit 1; }
           rm -f "$KAYF_KEYSTORE_FILE"
           echo "Signed with the release key ✔"
@@ -187,7 +187,7 @@ jobs:
           printf '%s\n' "$KAYF_UPDATE_SIGNING_KEY" > "$KEY"
           # The key must match the public key built into the app.
           PUB=$(openssl pkey -in "$KEY" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
-          [ "$PUB" = "ffe7f492b98ee49dcf41b93d922a73255ab9e4092f40715001edd435366fa900" ] \
+          [ "$PUB" = "5471ca9d49be6ff9748cfc6528d785e3d2ee0ed5316b708dfa4427fb07a065ef" ] \
             || { rm -f "$KEY"; echo "::error::KAYF_UPDATE_SIGNING_KEY does not match the app's public key"; exit 1; }
           printf 'kayf-update-v1\n%s\n%s\n%s\n%s' com.kayfchat.app "$APP_VERSION_CODE" "$SIZE" "$SHA" > "$RUNNER_TEMP/update.msg"
           SIG=$(openssl pkeyutl -sign -inkey "$KEY" -rawin -in "$RUNNER_TEMP/update.msg" | base64 -w0)

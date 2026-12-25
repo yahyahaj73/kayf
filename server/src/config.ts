@@ -36,7 +36,7 @@ const EnvSchema = z.object({
     .string()
     .regex(/^[0-9a-fA-F:]{64,95}$/)
     .default(
-      "3A:19:2E:10:1D:F7:46:84:59:34:A3:1F:53:6F:2C:B9:53:25:23:2C:0E:63:9F:F9:40:AD:65:A9:2F:53:8B:28",
+      "68:9C:37:8F:61:4D:42:C6:B9:B7:06:D6:B5:19:1D:15:97:20:4B:67:64:34:F7:72:F7:F1:3A:0A:8F:C2:24:8F",
     ),
   // Public half of the Ed25519 key CI signs updates with (hex, 32 bytes).
   // Public by design; the private key exists only in GitHub Secrets.
@@ -44,7 +44,7 @@ const EnvSchema = z.object({
     .string()
     .regex(/^[0-9a-f]{64}$/)
     .default(
-      "ffe7f492b98ee49dcf41b93d922a73255ab9e4092f40715001edd435366fa900",
+      "5471ca9d49be6ff9748cfc6528d785e3d2ee0ed5316b708dfa4427fb07a065ef",
     ),
   // Android application id the signed update message names.
   APP_PACKAGE: z.string().default("com.kayfchat.app"),

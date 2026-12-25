@@ -8,7 +8,7 @@ ed.hashes.sha512 = sha512;
  * Public half of the Ed25519 key GitHub Actions signs updates with.
  * The private key exists only in GitHub Secrets.
  */
-const UPDATE_PUBLIC_KEY = ed.etc.hexToBytes('ffe7f492b98ee49dcf41b93d922a73255ab9e4092f40715001edd435366fa900');
+const UPDATE_PUBLIC_KEY = ed.etc.hexToBytes('5471ca9d49be6ff9748cfc6528d785e3d2ee0ed5316b708dfa4427fb07a065ef');
 
 /** Exactly what CI signs. Version and size are included so an old build can't be replayed as new. */
 export function updateMessage(packageName: string, versionCode: number, sizeBytes: number, sha256: string) {

@@ -9,7 +9,7 @@ import { createHash, createPrivateKey, randomBytes, sign } from 'crypto';
 const API = process.env.API_URL ?? 'http://localhost:4000';
 const TOKEN = process.env.CI_UPLOAD_TOKEN;
 const OWNER = { username: process.env.OWNER_USERNAME ?? 'owner', password: process.env.OWNER_PASSWORD };
-const SIGNER = '3A:19:2E:10:1D:F7:46:84:59:34:A3:1F:53:6F:2C:B9:53:25:23:2C:0E:63:9F:F9:40:AD:65:A9:2F:53:8B:28';
+const SIGNER = '68:9C:37:8F:61:4D:42:C6:B9:B7:06:D6:B5:19:1D:15:97:20:4B:67:64:34:F7:72:F7:F1:3A:0A:8F:C2:24:8F';
 const BASE = 900000 + Math.floor(Math.random() * 1000) * 10;
 
 // A key made here for the test, NOT trusted by a real server. Run the server with
