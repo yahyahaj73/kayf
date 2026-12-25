@@ -1,0 +1,692 @@
+import type { Extras } from "./extras";
+import { query, queryOne } from "../../db/pool";
+import {
+  badRequest,
+  conflict,
+  forbidden,
+  notFound,
+} from "../../lib/http-error";
+import { openJson, sealJson } from "../../lib/seal";
+import { isOnline, notify } from "../chat/chat.realtime";
+import { assertCanChat } from "../chat/chat.service";
+import { notifyNewMessage } from "../push/push.service";
+import { defaultTimer } from "../account/privacy.routes";
+import { dropFiles } from "./file-refs";
+
+/**
+ * Cloud chats (like Telegram): the server keeps the messages (sealed at rest)
+ * and tells every device of both people about each change.
+ */
+
+export interface FileRef extends Extras {
+  id: string;
+  kind: "image" | "video" | "voice" | "videonote" | "file";
+  name: string;
+  mime: string;
+  size: number;
+  width?: number;
+  height?: number;
+  duration?: number;
+  once?: boolean;
+  gallery?: boolean;
+}
+
+export interface Forwarded {
+  /** Absent = «مُحوَّلة» only (the original sender's privacy choice). */
+  name?: string;
+  /** Present when the name may open the account. */
+  userId?: string;
+  /** With the link: their username, so the app can open «إضافة صديق». */
+  username?: string;
+}
+
+export interface Body {
+  text?: string;
+  file?: FileRef;
+  fwd?: Forwarded;
+  storyReply?: boolean;
+  call?: { video: boolean; outcome: string; dur?: number };
+  system?: string;
+  /** View-once already opened by the friend: the file is gone. */
+  viewed?: boolean;
+}
+
+export interface MessageOut extends Body {
+  id: string;
+  clientId: string;
+  sender: string;
+  kind: string;
+  at: number;
+  expiresAt: number | null;
+}
+
+interface Row {
+  id: string;
+  sender_id: string;
+  client_id: string;
+  kind: string;
+  body: Buffer;
+  created_at: Date;
+  expires_at: Date | null;
+}
+
+export const pair = (a: string, b: string): [string, string] =>
+  a < b ? [a, b] : [b, a];
+
+function toOut(r: Row): MessageOut {
+  return {
+    ...openJson<Body>(r.body),
+    id: r.id,
+    clientId: r.client_id,
+    sender: r.sender_id,
+    kind: r.kind,
+    at: r.created_at.getTime(),
+    expiresAt: r.expires_at ? r.expires_at.getTime() : null,
+  };
+}
+
+/** Tell every device of both people (the app updates the chat live). */
+export function broadcast(
+  me: string,
+  peer: string,
+  ev: string,
+  data?: unknown,
+) {
+  notify(me, { type: "chat", peer, ev, data });
+  if (peer !== me) notify(peer, { type: "chat", peer: me, ev, data });
+}
+
+/**
+ * `noShare`: on for both while either side has it on. `noShareMine` / `noShareTheirs`:
+ * who turned it on (both true: on from before sides were kept, either may end it).
+ */
+async function settingsOf(me: string, peer: string) {
+  const [a, b] = pair(me, peer);
+  const s = await queryOne<{
+    timer_ms: string | null;
+    no_share: boolean;
+    no_share_a: boolean;
+    no_share_b: boolean;
+  }>(
+    "SELECT timer_ms, no_share, no_share_a, no_share_b FROM chat_settings WHERE user_a = $1 AND user_b = $2",
+    [a, b],
+  );
+  const mine = s ? (me === a ? s.no_share_a : s.no_share_b) : false;
+  const theirs = s ? (me === a ? s.no_share_b : s.no_share_a) : false;
+  const before = s?.no_share ?? false;
+  return {
+    timer: s?.timer_ms ? Number(s.timer_ms) : null,
+    noShare: mine || theirs || before,
+    noShareMine: mine || before,
+    noShareTheirs: theirs,
+  };
+}
+
+/** Stores a message and tells both sides. `push`: ring the friend's phones (real messages only). */
+export async function insertMessage(
+  me: string,
+  peer: string,
+  input: { clientId: string; kind: string; body: Body },
+  opts: { push?: boolean; timer?: boolean } = {},
+): Promise<MessageOut> {
+  const [a, b] = pair(me, peer);
+  const timer =
+    opts.timer === false ? null : (await settingsOf(me, peer)).timer;
+  const row = await queryOne<Row>(
+    `INSERT INTO messages (user_a, user_b, sender_id, client_id, kind, body, expires_at, file_id)
+     VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7::bigint IS NULL THEN NULL ELSE now() + ($7::bigint * interval '1 millisecond') END, $8)
+     ON CONFLICT (sender_id, client_id) DO NOTHING
+     RETURNING id, sender_id, client_id, kind, body, created_at, expires_at`,
+    [
+      a,
+      b,
+      me,
+      input.clientId,
+      input.kind,
+      sealJson(input.body),
+      timer,
+      input.body.file?.id ?? null,
+    ],
+  );
+  if (!row) {
+    // A retry of something already stored: same answer, no second notification.
+    const old = await queryOne<Row>(
+      "SELECT id, sender_id, client_id, kind, body, created_at, expires_at FROM messages WHERE sender_id = $1 AND client_id = $2",
+      [me, input.clientId],
+    );
+    if (!old) throw conflict("DUPLICATE");
+    return toOut(old);
+  }
+  const out = toOut(row);
+  // A chat I had deleted comes back with the new message (Telegram does the same).
+  broadcast(me, peer, "msg", out);
+  if (opts.push && !isOnline(peer) && !(await isArchived(peer, me)))
+    void notifyNewMessage(me, peer).catch((e) =>
+      console.error("push failed:", (e as Error).message),
+    );
+  return out;
+}
+
+/** What a forwarded copy shows about the original sender (their «الرسائل المحوّلة» choice). */
+async function forwardedFrom(senderId: string): Promise<Forwarded> {
+  const u = await queryOne<{
+    display_name: string;
+    forward_privacy: string;
+    username: string | null;
+  }>(
+    "SELECT display_name, forward_privacy, username FROM users WHERE id = $1",
+    [senderId],
+  );
+  if (!u || u.forward_privacy === "none") return {};
+  return u.forward_privacy === "link"
+    ? {
+        name: u.display_name,
+        userId: senderId,
+        ...(u.username ? { username: u.username } : {}),
+      }
+    : { name: u.display_name };
+}
+
+export async function sendMessage(
+  me: string,
+  peer: string,
+  input: {
+    clientId: string;
+    text?: string;
+    file?: FileRef;
+    storyReply?: boolean;
+    forwardOf?: string;
+  },
+) {
+  await assertCanChat(me, peer);
+  let fwd: Forwarded | undefined;
+  if (input.forwardOf) {
+    // Forwarding: copy a message I can see. Not view-once, not from a chat with «تعطيل المشاركة».
+    const src = await messageRow(me, input.forwardOf);
+    if (await isHidden(me, src.id)) throw notFound("MESSAGE_NOT_FOUND");
+    const b = openJson<Body>(src.body);
+    if (b.file?.once || b.viewed || b.system || b.call)
+      throw badRequest("CANNOT_FORWARD");
+    if ((await settingsOf(me, src.peer)).noShare)
+      throw forbidden("SHARING_DISABLED");
+    input = {
+      clientId: input.clientId,
+      text: b.text,
+      file: b.file,
+      forwardOf: src.id,
+    };
+    // Forwarding a forward keeps the first sender.
+    fwd = b.fwd ?? (await forwardedFrom(src.sender_id));
+  }
+  if (!input.text && !input.file) throw badRequest("EMPTY_MESSAGE");
+  if (input.file) {
+    const f = await queryOne<{ owner_id: string; complete: boolean }>(
+      "SELECT owner_id, complete FROM cloud_files WHERE id = $1",
+      [input.file.id],
+    );
+    // My own upload; someone else's file only by really forwarding its message.
+    const mayUse =
+      f?.complete &&
+      (f.owner_id === me ||
+        (!!input.forwardOf &&
+          !!(await queryOne(
+            "SELECT 1 FROM cloud_file_access WHERE file_id = $1 AND user_id = $2",
+            [input.file.id, me],
+          ))));
+    if (!mayUse) throw badRequest("FILE_NOT_READY");
+    // The friend may download it from now on.
+    await query(
+      "INSERT INTO cloud_file_access (file_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+      [input.file.id, peer],
+    );
+  }
+  await applyDefaultTimer(me, peer);
+  const body: Body = {
+    ...(input.text ? { text: input.text } : {}),
+    ...(input.file ? { file: input.file } : {}),
+    ...(input.storyReply ? { storyReply: true } : {}),
+    ...(fwd ? { fwd } : {}),
+  };
+  return insertMessage(
+    me,
+    peer,
+    { clientId: input.clientId, kind: input.file ? "file" : "text", body },
+    { push: true },
+  );
+}
+
+/** A brand-new chat takes the starter's «مؤقت المحادثة لكل المحادثات الجديدة». */
+async function applyDefaultTimer(me: string, peer: string) {
+  const [a, b] = pair(me, peer);
+  if (
+    await queryOne(
+      "SELECT 1 FROM chat_settings WHERE user_a = $1 AND user_b = $2",
+      [a, b],
+    )
+  )
+    return;
+  if (
+    await queryOne(
+      "SELECT 1 FROM messages WHERE user_a = $1 AND user_b = $2 LIMIT 1",
+      [a, b],
+    )
+  )
+    return;
+  const timer = await defaultTimer(me);
+  if (timer) await changeSettings(me, peer, { timer });
+}
+
+/** A line inside the chat (settings changed, screenshot…), written by the server. */
+export function systemLine(me: string, peer: string, text: string) {
+  return insertMessage(
+    me,
+    peer,
+    {
+      clientId: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      kind: "system",
+      body: { system: text },
+    },
+    { timer: false },
+  );
+}
+
+async function stateOf(me: string, peer: string) {
+  return queryOne<{
+    read_at: Date;
+    cleared_at: Date;
+    pinned_at: Date | null;
+    archived: boolean;
+    marked_unread: boolean;
+  }>(
+    "SELECT read_at, cleared_at, pinned_at, archived, marked_unread FROM chat_state WHERE user_id = $1 AND peer_id = $2",
+    [me, peer],
+  );
+}
+
+const VISIBLE = `m.user_a = $2 AND m.user_b = $3
+   AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.user_id = $1 AND h.message_id = m.id)
+   AND (m.expires_at IS NULL OR m.expires_at > now())
+   AND m.created_at > COALESCE((SELECT cleared_at FROM chat_state WHERE user_id = $1 AND peer_id = $4), 'epoch')`;
+
+/** A page of messages, newest first. `before` / `after`: ms timestamps. */
+export async function listMessages(
+  me: string,
+  peer: string,
+  opts: { before?: number; after?: number; limit: number },
+) {
+  const [a, b] = pair(me, peer);
+  const params: unknown[] = [me, a, b, peer];
+  let extra = "";
+  if (opts.before) {
+    params.push(new Date(opts.before));
+    extra += ` AND m.created_at < $${params.length}`;
+  }
+  if (opts.after) {
+    params.push(new Date(opts.after));
+    extra += ` AND m.created_at > $${params.length}`;
+  }
+  params.push(opts.limit);
+  const rows = await query<Row>(
+    `SELECT m.id, m.sender_id, m.client_id, m.kind, m.body, m.created_at, m.expires_at
+       FROM messages m WHERE ${VISIBLE}${extra}
+      ORDER BY m.created_at DESC, m.id DESC LIMIT $${params.length}`,
+    params,
+  );
+  const st = await stateOf(peer, me); // the friend's read mark → my ✓✓
+  return {
+    messages: rows.map(toOut),
+    peerReadAt: st ? st.read_at.getTime() : 0,
+  };
+}
+
+/** The chats list: last message, unread count, pinned / archived, mute. */
+export async function listChats(me: string) {
+  const rows = await query<
+    Row & {
+      peer: string;
+      unread: number;
+      pinned_at: Date | null;
+      archived: boolean;
+      marked_unread: boolean;
+      peer_read: Date | null;
+      muted_until: Date | null;
+      muted: boolean;
+    }
+  >(
+    `WITH mine AS (
+       SELECT m.*, CASE WHEN m.user_a = $1 THEN m.user_b ELSE m.user_a END AS peer
+         FROM messages m
+        WHERE (m.user_a = $1 OR m.user_b = $1)
+          AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.user_id = $1 AND h.message_id = m.id)
+          AND (m.expires_at IS NULL OR m.expires_at > now())
+     ), visible AS (
+       SELECT x.* FROM mine x
+        LEFT JOIN chat_state s ON s.user_id = $1 AND s.peer_id = x.peer
+        WHERE x.created_at > COALESCE(s.cleared_at, 'epoch')
+     ), last AS (
+       SELECT DISTINCT ON (peer) * FROM visible ORDER BY peer, created_at DESC, id DESC
+     )
+     SELECT l.id, l.sender_id, l.client_id, l.kind, l.body, l.created_at, l.expires_at, l.peer,
+            (SELECT count(*)::int FROM visible v
+              WHERE v.peer = l.peer AND v.sender_id <> $1 AND v.kind <> 'system'
+                AND v.created_at > COALESCE(s.read_at, 'epoch')) AS unread,
+            s.pinned_at, COALESCE(s.archived, false) AS archived, COALESCE(s.marked_unread, false) AS marked_unread,
+            ps.read_at AS peer_read,
+            mu.until AS muted_until, (mu.user_id IS NOT NULL AND (mu.until IS NULL OR mu.until > now())) AS muted
+       FROM last l
+       LEFT JOIN chat_state s ON s.user_id = $1 AND s.peer_id = l.peer
+       LEFT JOIN chat_state ps ON ps.user_id = l.peer AND ps.peer_id = $1
+       LEFT JOIN chat_mutes mu ON mu.user_id = $1 AND mu.friend_id = l.peer
+      ORDER BY l.created_at DESC`,
+    [me],
+  );
+  // Emptied with «مسح السجل»: still in the list, without messages.
+  const empty = await query<{
+    peer: string;
+    at: Date;
+    pinned_at: Date | null;
+    archived: boolean;
+    marked_unread: boolean;
+    muted: boolean;
+  }>(
+    `SELECT s.peer_id AS peer, s.cleared_at AS at, s.pinned_at, s.archived, s.marked_unread,
+            (mu.user_id IS NOT NULL AND (mu.until IS NULL OR mu.until > now())) AS muted
+       FROM chat_state s
+       LEFT JOIN chat_mutes mu ON mu.user_id = $1 AND mu.friend_id = s.peer_id
+      WHERE s.user_id = $1 AND s.kept AND s.cleared_at IS NOT NULL AND s.peer_id <> ALL($2::uuid[])`,
+    [me, rows.map((r) => r.peer)],
+  );
+  const kept = empty.map((r) => ({
+    peer: r.peer,
+    last: {
+      id: `empty-${r.peer}`,
+      clientId: `empty-${r.peer}`,
+      sender: me,
+      kind: "system",
+      at: r.at.getTime(),
+      system: "لا توجد رسائل",
+    },
+    unread: 0,
+    markedUnread: r.marked_unread,
+    pinnedAt: r.pinned_at ? r.pinned_at.getTime() : null,
+    archived: r.archived,
+    muted: r.muted,
+    peerReadAt: 0,
+  }));
+  const chats = rows.map((r) => ({
+    peer: r.peer,
+    last: toOut(r),
+    unread: r.unread,
+    markedUnread: r.marked_unread,
+    pinnedAt: r.pinned_at ? r.pinned_at.getTime() : null,
+    archived: r.archived,
+    muted: r.muted,
+    peerReadAt: r.peer_read ? r.peer_read.getTime() : 0,
+  }));
+  return [...chats, ...kept];
+}
+
+async function upsertState(
+  me: string,
+  peer: string,
+  set: string,
+  params: unknown[],
+) {
+  await query(
+    `INSERT INTO chat_state (user_id, peer_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+    [me, peer],
+  );
+  await query(
+    `UPDATE chat_state SET ${set} WHERE user_id = $1 AND peer_id = $2`,
+    [me, peer, ...params],
+  );
+}
+
+/** Read up to now (or a message time): the friend sees ✓✓, my other devices clear the badge. */
+export async function markRead(me: string, peer: string, upTo?: number) {
+  const at = upTo ? new Date(Math.min(upTo, Date.now())) : new Date();
+  await upsertState(
+    me,
+    peer,
+    "read_at = GREATEST(read_at, $3), marked_unread = false",
+    [at],
+  );
+  notify(me, { type: "chat", peer, ev: "state" });
+  notify(peer, {
+    type: "chat",
+    peer: me,
+    ev: "read",
+    data: { at: at.getTime() },
+  });
+}
+
+export const PIN_LIMIT = 5;
+
+export async function setState(
+  me: string,
+  peer: string,
+  s: { pinned?: boolean; archived?: boolean; unread?: boolean },
+) {
+  if (s.pinned === true) {
+    const n = await queryOne<{ n: number }>(
+      "SELECT count(*)::int AS n FROM chat_state WHERE user_id = $1 AND pinned_at IS NOT NULL AND peer_id <> $2",
+      [me, peer],
+    );
+    if ((n?.n ?? 0) >= PIN_LIMIT) throw conflict("PIN_LIMIT");
+    await upsertState(me, peer, "pinned_at = COALESCE(pinned_at, now())", []);
+  } else if (s.pinned === false)
+    await upsertState(me, peer, "pinned_at = NULL", []);
+  if (s.archived !== undefined)
+    // An archived chat leaves the pinned ones.
+    await upsertState(
+      me,
+      peer,
+      "archived = $3, pinned_at = CASE WHEN $3 THEN NULL ELSE pinned_at END",
+      [s.archived],
+    );
+  if (s.unread !== undefined)
+    await upsertState(me, peer, "marked_unread = $3", [s.unread]);
+  notify(me, { type: "chat", peer, ev: "state" });
+}
+
+/** Archived chats are silent (no push), like a mute that stays until unarchived. */
+export async function isArchived(me: string, peer: string) {
+  return !!(await queryOne(
+    "SELECT 1 FROM chat_state WHERE user_id = $1 AND peer_id = $2 AND archived",
+    [me, peer],
+  ));
+}
+
+async function messageRow(me: string, id: string) {
+  const r = await queryOne<Row & { user_a: string; user_b: string }>(
+    "SELECT id, user_a, user_b, sender_id, client_id, kind, body, created_at, expires_at FROM messages WHERE id = $1",
+    [id],
+  );
+  if (!r || (r.user_a !== me && r.user_b !== me))
+    throw notFound("MESSAGE_NOT_FOUND");
+  return { ...r, peer: r.user_a === me ? r.user_b : r.user_a };
+}
+
+/**
+ * «حذف من عندي» hides it for me (all my devices). «حذف من عند الجميع»: only my own
+ * messages, no time limit, no trace left on either side (like Telegram).
+ */
+export async function deleteMessage(me: string, id: string, everyone: boolean) {
+  const r = await messageRow(me, id);
+  if (everyone) {
+    if (r.sender_id !== me) throw forbidden("NOT_YOUR_MESSAGE");
+    const gone = await query<{ file_id: string | null }>(
+      "DELETE FROM messages WHERE id = $1 RETURNING file_id",
+      [id],
+    );
+    await dropFiles(gone.map((g) => g.file_id));
+    broadcast(me, r.peer, "del", { id });
+  } else {
+    await query(
+      "INSERT INTO message_hidden (user_id, message_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+      [me, id],
+    );
+    notify(me, { type: "chat", peer: r.peer, ev: "del", data: { id } });
+  }
+}
+
+/**
+ * Delete the whole chat for me; `both`: also every message I sent (their own
+ * messages stay on their side).
+ */
+export async function deleteChat(me: string, peer: string, both: boolean) {
+  await upsertState(
+    me,
+    peer,
+    "cleared_at = now(), pinned_at = NULL, archived = false, marked_unread = false, kept = false",
+    [],
+  );
+  if (both) {
+    const [a, b] = pair(me, peer);
+    const gone = await query<{ file_id: string | null }>(
+      "DELETE FROM messages WHERE user_a = $1 AND user_b = $2 AND sender_id = $3 RETURNING file_id",
+      [a, b, me],
+    );
+    await dropFiles(gone.map((g) => g.file_id));
+    notify(peer, { type: "chat", peer: me, ev: "reload" });
+  }
+  notify(me, { type: "chat", peer, ev: "reload" });
+}
+
+/** «مسح السجل»: empty the chat for me but keep it in the list. */
+export async function clearHistory(me: string, peer: string) {
+  await upsertState(
+    me,
+    peer,
+    "cleared_at = now(), marked_unread = false, kept = true",
+    [],
+  );
+  notify(me, { type: "chat", peer, ev: "reload" });
+}
+
+export async function chatSettings(me: string, peer: string) {
+  return settingsOf(me, peer);
+}
+
+const TIMER_TEXT: Record<number, string> = {
+  3600000: "ساعة",
+  86400000: "يوم",
+  604800000: "أسبوع",
+  2592000000: "شهر",
+  15552000000: "6 شهور",
+  31536000000: "سنة",
+};
+
+/**
+ * «مؤقت المحادثة» is shared by both. «تعطيل المشاركة»: each side changes only its
+ * own, so what one turned on the other can't turn off. A line in the chat for each.
+ */
+export async function changeSettings(
+  me: string,
+  peer: string,
+  s: { timer?: number | null; noShare?: boolean },
+) {
+  await assertCanChat(me, peer);
+  const [a, b] = pair(me, peer);
+  const cur = await settingsOf(me, peer);
+  await query(
+    "INSERT INTO chat_settings (user_a, user_b) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    [a, b],
+  );
+  const timer = s.timer !== undefined && s.timer !== cur.timer;
+  const share = s.noShare !== undefined && s.noShare !== cur.noShareMine;
+  if (timer)
+    await query(
+      "UPDATE chat_settings SET timer_ms = $3, updated_at = now() WHERE user_a = $1 AND user_b = $2",
+      [a, b, s.timer],
+    );
+  if (share)
+    await query(
+      `UPDATE chat_settings SET ${me === a ? "no_share_a" : "no_share_b"} = $3, no_share = no_share AND $3, updated_at = now()
+       WHERE user_a = $1 AND user_b = $2`,
+      [a, b, s.noShare],
+    );
+  if (timer)
+    await systemLine(
+      me,
+      peer,
+      s.timer
+        ? `فعّل مؤقت المحادثة: ${TIMER_TEXT[s.timer] ?? ""}`.trim()
+        : "أوقف مؤقت المحادثة",
+    );
+  if (share)
+    await systemLine(
+      me,
+      peer,
+      s.noShare
+        ? "فعّل تعطيل المشاركة"
+        : cur.noShareTheirs
+          ? "أوقف تعطيل المشاركة من جهته"
+          : "أوقف تعطيل المشاركة",
+    );
+  const now = await settingsOf(me, peer);
+  notify(me, { type: "chat", peer, ev: "settings", data: now });
+  if (peer !== me)
+    notify(peer, {
+      type: "chat",
+      peer: me,
+      ev: "settings",
+      data: await settingsOf(peer, me),
+    });
+  return now;
+}
+
+/** The friend opened a view-once photo / video / voice: it's gone for both. */
+export async function viewed(me: string, id: string) {
+  const r = await messageRow(me, id);
+  const body = openJson<Body>(r.body);
+  if (r.sender_id === me || !body.file?.once || body.viewed) return;
+  const fileId = body.file.id;
+  const next: Body = { ...body, viewed: true, file: { ...body.file, id: "" } };
+  await query("UPDATE messages SET body = $2, file_id = NULL WHERE id = $1", [
+    id,
+    sealJson(next),
+  ]);
+  await dropFiles([fileId]);
+  broadcast(me, r.peer, "update", toOut({ ...r, body: sealJson(next) }));
+}
+
+/** Screenshot / screen recording in a chat with «تعطيل المشاركة»: the friend is told. */
+export async function capture(
+  me: string,
+  peer: string,
+  what: "screenshot" | "recording",
+  story = false,
+) {
+  await assertCanChat(me, peer);
+  if (story) {
+    // A screenshot of the friend's story: they always hear about it (like Snapchat).
+    await systemLine(
+      me,
+      peer,
+      what === "screenshot" ? "التقط شاشة قصتك" : "سجّل شاشة قصتك",
+    );
+    return;
+  }
+  if (!(await settingsOf(me, peer)).noShare) return;
+  await systemLine(
+    me,
+    peer,
+    what === "screenshot" ? "حاول التقاط الشاشة" : "حاول تسجيل الشاشة",
+  );
+}
+
+async function isHidden(me: string, id: string) {
+  return !!(await queryOne(
+    "SELECT 1 FROM message_hidden WHERE user_id = $1 AND message_id = $2",
+    [me, id],
+  ));
+}
+
+/** Every minute: messages past «مؤقت المحادثة» are gone for good. */
+export async function purgeExpired() {
+  const gone = await query<{ file_id: string | null }>(
+    "DELETE FROM messages WHERE expires_at IS NOT NULL AND expires_at < now() RETURNING file_id",
+  );
+  await dropFiles(gone.map((g) => g.file_id));
+}

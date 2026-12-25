@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+  <!-- Only the updates folder inside the app's private cache is shareable.
+       (Background downloads land in external files first, then are copied here
+       before verification, so only this private copy is ever installed.) -->
+  <cache-path name="updates" path="kayf-updates/" />
+</paths>

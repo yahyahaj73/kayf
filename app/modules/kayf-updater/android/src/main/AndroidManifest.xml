@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Only used to install updates of this same app, after the owner publishes them. -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+  <application>
+    <!-- Shares the downloaded update with the system installer. Not exported. -->
+    <provider
+      android:name="expo.modules.kayfupdater.UpdateFileProvider"
+      android:authorities="${applicationId}.kayf.updates"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data
+        android:name="android.support.FILE_PROVIDER_PATHS"
+        android:resource="@xml/kayf_update_paths" />
+    </provider>
+  </application>
+</manifest>

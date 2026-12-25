@@ -1,0 +1,47 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Calls (owner-approved list): the ongoing-call service keeps the microphone
+       working when the app is in the background or the screen is off; VIBRATE
+       buzzes for an incoming call while the app is open; USE_FULL_SCREEN_INTENT
+       shows an incoming call on the lock screen (calls only). The microphone
+       itself is RECORD_AUDIO, asked at first use. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <!-- «مشاركة الشاشة»: only while sharing; Android asks the person every time. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+  <uses-permission android:name="android.permission.VIBRATE" />
+  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
+  <application>
+    <service
+        android:name="expo.modules.kayfcall.CallService"
+        android:exported="false"
+        android:foregroundServiceType="microphone" />
+
+    <!-- Our own look at call pushes, next to expo-notifications' service (which
+         ignores data-only messages). Only Google Play services may send to it. -->
+    <receiver
+        android:name="expo.modules.kayfcall.CallPushReceiver"
+        android:exported="true"
+        android:permission="com.google.android.c2dm.permission.SEND">
+      <intent-filter>
+        <action android:name="com.google.android.c2dm.intent.RECEIVE" />
+      </intent-filter>
+    </receiver>
+
+    <!-- «رفض» on the notification. -->
+    <receiver
+        android:name="expo.modules.kayfcall.CallDeclineReceiver"
+        android:exported="false" />
+
+    <activity
+        android:name="expo.modules.kayfcall.IncomingCallActivity"
+        android:exported="false"
+        android:showWhenLocked="true"
+        android:turnScreenOn="true"
+        android:launchMode="singleInstance"
+        android:taskAffinity=""
+        android:excludeFromRecents="true"
+        android:screenOrientation="portrait"
+        android:theme="@android:style/Theme.Material.NoActionBar" />
+  </application>
+</manifest>

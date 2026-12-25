@@ -1,0 +1,3 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- No permissions: reads the keyboard (IME) height from the window insets. -->
+</manifest>

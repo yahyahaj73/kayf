@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.kayfchat.app'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.kayfcall"
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+  }
+}
+
+dependencies {
+  // Only to hand WebRTC our audio device module (the library comes with react-native-webrtc).
+  compileOnly project(':react-native-webrtc')
+}

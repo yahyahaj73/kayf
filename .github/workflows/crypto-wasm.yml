@@ -1,0 +1,56 @@
+# Builds the chat encryption library (crypto/, Rust on vodozemac) for the web
+# so the web build (Render) needs no Rust. Also runs the library's tests. Only by
+# hand; the two files it makes are downloaded and committed after a look.
+name: Crypto (web build)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crypto-wasm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: crypto
+      - name: Test
+        working-directory: crypto
+        run: cargo test --locked
+      - name: Build WebAssembly
+        working-directory: crypto
+        run: |
+          # wasm-bindgen CLI must match the library version in Cargo.lock exactly.
+          WB=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/version = |"/,""); print; exit}' Cargo.lock)
+          cargo install wasm-bindgen-cli --version "$WB" --locked
+          cargo build --locked --release --lib --target wasm32-unknown-unknown --features wasm
+          rm -rf /tmp/wasm && wasm-bindgen --target web --no-typescript --out-dir /tmp/wasm \
+            target/wasm32-unknown-unknown/release/kayf_crypto.wasm
+          # The web app serves the .wasm file from /crypto/ (no import.meta in the bundle).
+          sed -i "s#new URL('kayf_crypto_bg.wasm', import.meta.url)#'/crypto/kayf_crypto_bg.wasm'#" /tmp/wasm/kayf_crypto.js
+          ! grep -q 'import.meta' /tmp/wasm/kayf_crypto.js
+          mkdir -p ../app/src/crypto/wasm ../app/public/crypto
+          cp /tmp/wasm/kayf_crypto.js ../app/src/crypto/wasm/kayf_crypto.js
+          cp /tmp/wasm/kayf_crypto_bg.wasm ../app/public/crypto/kayf_crypto_bg.wasm
+          sha256sum ../app/public/crypto/kayf_crypto_bg.wasm
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: crypto-wasm
+          retention-days: 2
+          path: |
+            app/src/crypto/wasm/kayf_crypto.js
+            app/public/crypto/kayf_crypto_bg.wasm

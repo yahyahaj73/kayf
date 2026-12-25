@@ -1,0 +1,40 @@
+/** Arabic messages for the stable error codes returned by the API. */
+const messages: Record<string, string> = {
+  INVALID_CREDENTIALS: 'اسم المستخدم أو كلمة المرور غير صحيحة',
+  OWNER_CANNOT_DELETE: 'حساب المالك ما ينحذف',
+  BAD_IMAGE: 'هذا الملف مب صورة',
+  PASSWORD_TOO_SHORT: 'كلمة المرور لازم 8 أحرف أو أكثر',
+  PASSWORDS_DIFFER: 'كلمتا المرور مختلفتان',
+  IMAGE_TOO_LARGE: 'الصورة كبيرة، اختر صورة أصغر',
+  ACCOUNT_PENDING: 'حسابك بانتظار موافقة المالك',
+  ACCOUNT_REJECTED: 'تم رفض طلب التسجيل',
+  ACCOUNT_SUSPENDED: 'تم إيقاف حسابك',
+  ACCOUNT_LOCKED: 'محاولات كثيرة خاطئة. حاول بعد ١٥ دقيقة',
+  TEMP_PASSWORD_EXPIRED: 'انتهت صلاحية كلمة المرور المؤقتة. اطلب كلمة جديدة من المالك',
+  USERNAME_TAKEN: 'اسم المستخدم محجوز',
+  NOT_FRIENDS: 'هذا الشخص مو من أصدقائك',
+  VALIDATION_ERROR: 'تحقق من البيانات المدخلة',
+  RATE_LIMITED: 'طلبات كثيرة. انتظر قليلاً ثم حاول مرة أخرى',
+  PASSWORD_UNCHANGED: 'كلمة المرور الجديدة يجب أن تختلف عن الحالية',
+  USER_NOT_FOUND: 'المستخدم غير موجود',
+  USER_BLOCKED_BY_YOU: 'أنت حاظر هذا المستخدم. ألغِ الحظر أولاً',
+  CANNOT_ADD_SELF: 'لا يمكنك إضافة نفسك',
+  REQUEST_NOT_FOUND: 'الطلب لم يعد موجوداً',
+  INVALID_STATUS_CHANGE: 'لا يمكن تنفيذ هذا الإجراء على هذا الحساب',
+  CANNOT_MODIFY_OWNER: 'لا يمكن تعديل حساب المالك',
+  ALREADY_ADDED: 'هذا الحساب موجود على جوالك',
+  NETWORK_ERROR: 'تعذر الاتصال بالخادم. تحقق من الإنترنت',
+  WRONG_PASSWORD: 'كلمة المرور غير صحيحة',
+  WRONG_SECOND_PASSWORD: 'كلمة المرور الإضافية غير صحيحة',
+  SAME_AS_PASSWORD: 'اختر كلمة مختلفة عن كلمة المرور',
+  SESSION_TOO_NEW: 'هذا الجهاز دخل قبل أقل من ٢٤ ساعة، ما يقدر ينهي الأجهزة الأقدم منه بعد',
+  CALLS_PRIVACY: 'لا يمكنك الاتصال بهذا الحساب بسبب إعدادات الخصوصية',
+  SHARING_DISABLED: 'المشاركة معطّلة في هذه المحادثة',
+  PIN_LIMIT: 'تقدر تثبّت ٥ محادثات بس',
+  STORAGE_FULL: 'مساحة السيرفر امتلأت، ما ينفع ترسل ملفات الحين',
+  FILE_TOO_LARGE: 'الملف أكبر من الحد المسموح',
+};
+
+export function errorMessage(code: string | undefined): string {
+  return (code && messages[code]) || 'حدث خطأ غير متوقع';
+}
