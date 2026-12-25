@@ -111,7 +111,7 @@ jobs:
             const j = JSON.parse(require("fs").readFileSync("google-services.json", "utf8"));
             const ok = (j.client || []).some((c) => c.client_info?.android_client_info?.package_name === "com.kayfchat.app");
             if (!ok) { console.error("google-services.json is not for com.kayfchat.app"); process.exit(1); }
-            console.log("Firebase project:", j.project_info?.project_id);
+            console.log("Firebase config: right app");
           '
 
       - name: Generate the native Android project

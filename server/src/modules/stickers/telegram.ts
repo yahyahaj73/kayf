@@ -15,6 +15,7 @@ export interface Incoming {
 
 const MAX_STICKERS = 200;
 const MAX_FILE = 512 * 1024;
+const MAX_PACK = 40 * 1024 * 1024;
 const MAX_LOTTIE = 4 * 1024 * 1024;
 
 /** `t.me/addstickers/Name`, `tg://addstickers?set=Name` or just the name. */
@@ -121,7 +122,16 @@ async function one(s: TgSticker): Promise<Incoming | null> {
   };
 }
 
-export async function fetchPack(name: string) {
+let last: Promise<unknown> = Promise.resolve();
+
+/** One pack at a time: they are held in memory until they are complete. */
+export function fetchPack(name: string) {
+  const run = last.then(() => readPack(name));
+  last = run.catch(() => undefined);
+  return run;
+}
+
+async function readPack(name: string) {
   const set = await call<{ name: string; title: string; stickers: TgSticker[] }>(
     "getStickerSet",
     { name },
@@ -129,11 +139,15 @@ export async function fetchPack(name: string) {
   const list = set.stickers.slice(0, MAX_STICKERS);
   const out: (Incoming | null)[] = new Array(list.length).fill(null);
   let next = 0;
+  let bytes = 0;
   await Promise.all(
     Array.from({ length: 5 }, async () => {
       while (next < list.length) {
         const i = next++;
-        out[i] = await one(list[i]!);
+        const s = await one(list[i]!);
+        bytes += (s?.data.length ?? 0) + (s?.still?.length ?? 0);
+        if (bytes > MAX_PACK) throw badRequest("PACK_TOO_LARGE");
+        out[i] = s;
       }
     }),
   );

@@ -12,6 +12,7 @@ const PROBLEM: Record<string, string> = {
   PACK_NOT_FOUND: 'ما لقينا الحزمة، تأكد من الرابط',
   STICKERS_OFF: 'جلب الحزم من تلجرام مو مفعّل للحين',
   TELEGRAM_UNAVAILABLE: 'تلجرام ما يرد الحين، حاول بعد شوي',
+  PACK_TOO_LARGE: 'الحزمة كبيرة جداً (الحد 40 ميجا)',
   STORAGE_FULL: 'السيرفر ما فيه مساحة لحزمة جديدة',
   TOO_MANY_PACKS: 'وصلت الحد (100 حزمة)، احذف حزمة ما تستخدمها',
   RATE_LIMITED: 'أضفت حزم كثيرة، انتظر ساعة وحاول',
