@@ -8,7 +8,11 @@ import {
   publicUsernameSchema,
 } from "../../lib/validate";
 import { requireAuth, requirePasswordSet } from "../../middleware/auth";
-import { authLimiter, searchLimiter } from "../../middleware/rate-limit";
+import {
+  authLimiter,
+  passwordCheckLimiter,
+  searchLimiter,
+} from "../../middleware/rate-limit";
 import { closeUserSockets, notify } from "../chat/chat.realtime";
 import * as account from "./account.service";
 
@@ -51,6 +55,18 @@ accountRouter.put(
       req.body,
     );
     res.json({ user: await account.changeUsername(req.user!.id, username) });
+  }),
+);
+
+accountRouter.post(
+  "/check-password",
+  passwordCheckLimiter,
+  asyncHandler(async (req, res) => {
+    const { password } = parse(
+      z.object({ password: z.string().min(1).max(128) }),
+      req.body,
+    );
+    res.json({ right: await account.isMyPassword(req.user!.id, password) });
   }),
 );
 

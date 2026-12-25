@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { LockGate } from '@/components/lock/LockGate';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useChatEngine } from '@/chat/ChatProvider';
@@ -17,7 +18,16 @@ import { colors, spacing } from '@/theme';
  * Full-screen photo / video / voice. A view-once message from a friend is
  * removed from both phones when this screen closes. View-once: no screenshots.
  */
-export default function MediaViewer() {
+export default function MediaScreen() {
+  const { peer } = useLocalSearchParams<{ peer: string }>();
+  return (
+    <LockGate peer={String(peer)}>
+      <Viewer />
+    </LockGate>
+  );
+}
+
+function Viewer() {
   const { peer, id } = useLocalSearchParams<{ peer: string; id: string }>();
   const engine = useChatEngine();
   const [m, setM] = useState<ChatMessage | null>(null);
@@ -94,7 +104,7 @@ export default function MediaViewer() {
           <Text style={styles.gone}>تم عرض هذه الرسالة</Text>
         ) : kind === 'image' ? (
           <Image source={{ uri: uri! }} style={styles.full} resizeMode="contain" />
-        ) : kind === 'voice' ? (
+        ) : kind === 'voice' || kind === 'audio' ? (
           <VoicePlayer m={m} />
         ) : (
           <Video uri={uri!} round={kind === 'videonote'} />

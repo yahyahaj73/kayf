@@ -6,19 +6,49 @@ import { galleryText } from '@/chat/gallery';
 import { clock } from '@/lib/time';
 import { alignRight, colors, radius, spacing } from '@/theme';
 import { AttachmentBody } from './AttachmentBody';
+import { ContactCardView } from './kinds/ContactCardView';
+import { ListCard } from './kinds/ListCard';
+import { PlaceCard } from './kinds/PlaceCard';
+import { StickerBubble } from './kinds/StickerBubble';
+import { ReplyInBubble } from './ReplyStrip';
 import { StatusTicks } from './StatusTicks';
 import { CallLine } from './CallLine';
 
 /** One message. Mine on the right in purple (RTL), theirs on the left. */
-export function MessageBubble({ m, onLongPress }: { m: ChatMessage; onLongPress: (m: ChatMessage) => void }) {
+export function MessageBubble({
+  m,
+  onPress,
+  onLongPress,
+  onReplyPress,
+  highlight,
+}: {
+  m: ChatMessage;
+  /** A tap on the words: the small menu. */
+  onPress: (m: ChatMessage) => void;
+  onLongPress: (m: ChatMessage) => void;
+  onReplyPress: (id: string) => void;
+  /** Just jumped to. */
+  highlight?: boolean;
+}) {
   if (m.kind === 'system') return <Text style={styles.system}>{m.text}</Text>;
   if (m.kind === 'call' && m.call) return <CallLine m={m} onLongPress={onLongPress} />;
   const deleted = m.deleted;
+  const hold = () => onLongPress(m);
+  const sticker = !deleted && (m.kind === 'sticker' || m.file?.kind === 'sticker');
   // Like Snapchat: the friend is told when it came from the gallery.
   const fromGallery =
     !m.mine && !deleted && m.file?.fromGallery && !m.file.once && (m.file.kind === 'image' || m.file.kind === 'video');
   return (
-    <Pressable onLongPress={() => onLongPress(m)} style={[styles.bubble, m.mine ? styles.mine : styles.theirs]}>
+    <Pressable
+      onPress={() => onPress(m)}
+      onLongPress={() => onLongPress(m)}
+      style={[
+        styles.bubble,
+        m.mine ? styles.mine : styles.theirs,
+        sticker && styles.bare,
+        highlight && styles.highlight,
+      ]}
+    >
       {m.forwarded && !deleted ? (
         <View style={styles.fwd}>
           <Ionicons name="arrow-redo" size={13} color={styles.fwdText.color} />
@@ -41,15 +71,27 @@ export function MessageBubble({ m, onLongPress }: { m: ChatMessage; onLongPress:
           <Text style={styles.fwdText}>{m.mine ? 'ردّ على قصته' : 'ردّ على قصتك'}</Text>
         </View>
       ) : null}
+      {m.reply && !deleted ? (
+        <ReplyInBubble r={m.reply} onPress={() => onReplyPress(m.reply!.clientId)} onLongPress={hold} />
+      ) : null}
       {deleted ? (
         <Text style={[styles.text, styles.deleted]}>{m.mine ? 'حذفت هذه الرسالة' : 'تم حذف هذه الرسالة'}</Text>
+      ) : sticker ? (
+        <StickerBubble m={m} onLongPress={hold} onMenu={() => onPress(m)} />
       ) : m.kind === 'file' && m.file ? (
-        <AttachmentBody m={m} onLongPress={() => onLongPress(m)} />
+        <AttachmentBody m={m} onLongPress={hold} />
+      ) : m.kind === 'contact' && m.contact ? (
+        <ContactCardView m={m} onLongPress={hold} />
+      ) : m.kind === 'place' && m.place ? (
+        <PlaceCard m={m} onLongPress={hold} />
+      ) : m.kind === 'list' && m.list ? (
+        <ListCard m={m} onLongPress={hold} />
       ) : (
         <Text style={styles.text}>{m.text}</Text>
       )}
       <View style={styles.meta}>
         <Text style={styles.time}>
+          {m.edited ? 'معدّلة · ' : ''}
           {clock(m.at)}
           {fromGallery ? ` · ${galleryText(m.file!.kind)}` : ''}
         </Text>
@@ -66,6 +108,9 @@ const styles = StyleSheet.create({
   mine: { alignSelf: 'flex-start', backgroundColor: colors.primaryDark, borderBottomStartRadius: 4 },
   theirs: { alignSelf: 'flex-end', backgroundColor: colors.surfaceRaised, borderBottomEndRadius: 4 },
   text: { color: colors.text, fontSize: 16, lineHeight: 23, textAlign: alignRight, writingDirection: 'auto' },
+  // Stickers have no bubble.
+  bare: { backgroundColor: 'transparent', paddingHorizontal: 0 },
+  highlight: { backgroundColor: colors.primary },
   deleted: { fontStyle: 'italic', color: colors.textMuted },
   // «مُحوَّلة» (forwarded); the first writer's name / link only when their privacy allows.
   fwd: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 2 },

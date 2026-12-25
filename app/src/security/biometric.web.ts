@@ -28,7 +28,7 @@ export async function describeMethod(): Promise<string> {
   return 'Face ID أو البصمة أو رمز الجوال';
 }
 
-export async function authenticate(): Promise<boolean> {
+export async function authenticate(_message?: string): Promise<boolean> {
   const id = await storage.getItem(CREDENTIAL_KEY);
   if (!id) return false;
   try {
@@ -50,7 +50,9 @@ export async function isEnabled(): Promise<boolean> {
   return (await storage.getItem(ENABLED_KEY)) === '1';
 }
 
-export async function enable(): Promise<boolean> {
+/** Makes this browser's key for Face ID / fingerprint once. */
+export async function prepare(): Promise<boolean> {
+  if (await storage.getItem(CREDENTIAL_KEY)) return true;
   if (!(await isAvailable())) return false;
   try {
     const cred = (await navigator.credentials.create({
@@ -76,16 +78,21 @@ export async function enable(): Promise<boolean> {
     })) as PublicKeyCredential | null;
     if (!cred) return false;
     await storage.setItem(CREDENTIAL_KEY, toB64(cred.rawId));
-    await storage.setItem(ENABLED_KEY, '1');
     return true;
   } catch {
     return false;
   }
 }
 
+export async function enable(): Promise<boolean> {
+  if (!(await prepare())) return false;
+  await storage.setItem(ENABLED_KEY, '1');
+  return true;
+}
+
 export async function disable(): Promise<boolean> {
   if (!(await authenticate())) return false;
   await storage.removeItem(ENABLED_KEY);
-  await storage.removeItem(CREDENTIAL_KEY);
+  // The key stays: «قفل المحادثة» may use it.
   return true;
 }

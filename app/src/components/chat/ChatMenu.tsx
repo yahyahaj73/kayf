@@ -3,9 +3,12 @@ import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useChatEngine, useChatSettings } from '@/chat/ChatProvider';
+import { useAuth } from '@/auth/AuthProvider';
+import { useChatEngine, useChatLocked, useChatSettings } from '@/chat/ChatProvider';
 import { timerLabel } from '@/chat/engine';
-import { confirm } from '@/lib/confirm';
+import { LockSetup } from '@/components/lock/LockSetup';
+import { confirm, notice } from '@/lib/confirm';
+import { chatLock, readLock } from '@/security/chat-lock';
 import { colors, radius, spacing } from '@/theme';
 import { leaveFriend } from '@/lib/leave-friend';
 import { TimerWheel } from './TimerWheel';
@@ -14,7 +17,7 @@ type Icon = ComponentProps<typeof Ionicons>['name'];
 
 /**
  * The ⋮ button (chat header and the friend's profile):
- * مؤقت المحادثة · إضافة جهة اتصال · تعطيل المشاركة · الخلفية · حظر · إلغاء الصداقة.
+ * مؤقت المحادثة · قفل المحادثة · إضافة جهة اتصال · تعطيل المشاركة · الخلفية · حظر · إلغاء الصداقة.
  */
 export function ChatMenuButton({ peer, color = colors.text }: { peer: string; color?: string }) {
   const engine = useChatEngine();
@@ -22,6 +25,10 @@ export function ChatMenuButton({ peer, color = colors.text }: { peer: string; co
   const { top } = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
   const [wheel, setWheel] = useState(false);
+  const [setup, setSetup] = useState(false);
+  const { state } = useAuth();
+  const saved = !!engine?.isSaved(peer);
+  const locked = useChatLocked(peer);
 
   /** «حظر المستخدم» / «إلغاء الصداقة»: asked first, then back to the chats. */
   async function leave(what: 'block' | 'unfriend') {
@@ -46,14 +53,39 @@ export function ChatMenuButton({ peer, color = colors.text }: { peer: string; co
     await engine?.changeChatSettings(peer, { noShare: !mine });
   }
 
+  const saveLock = (on: boolean) =>
+    engine?.setChatState(peer, { locked: on }).catch(() => notice('ما اكتمل', 'تأكد من الإنترنت وحاول مرة ثانية')) ??
+    Promise.resolve();
+
+  /** «قفل المحادثة»: how it opens is asked the first time only. */
+  async function lock() {
+    const me = state.status === 'signedIn' ? state.user.id : '';
+    if (!(await readLock(me))) return setSetup(true);
+    chatLock.unlock(); // I am in it already
+    await saveLock(true);
+    if (!saved) notice('🔒 انقفلت المحادثة', 'تلقاها فوق في «المحادثات المقفلة».');
+  }
+
+  /** Taking the lock off asks for the fingerprint / code again. */
+  function unlock() {
+    setOpen(false);
+    router.push(`/unlock?peer=${peer}`);
+  }
+
   const isFriend = !!engine?.friend(peer) && !engine.friend(peer)?.deleted;
-  const items: { key: string; label: string; hint?: string; icon: Icon; danger?: boolean; run: () => void }[] = [
+  const all: { key: string; label: string; hint?: string; icon: Icon; danger?: boolean; run: () => void }[] = [
     {
       key: 'timer',
       label: 'مؤقت المحادثة',
       hint: settings.timer ? timerLabel(settings.timer) : undefined,
       icon: 'timer-outline',
       run: () => setWheel(true),
+    },
+    {
+      key: 'lock',
+      label: locked ? 'إلغاء قفل المحادثة' : 'قفل المحادثة',
+      icon: locked ? 'lock-open-outline' : 'lock-closed-outline',
+      run: () => (locked ? unlock() : void lock()),
     },
     {
       key: 'contact',
@@ -88,6 +120,9 @@ export function ChatMenuButton({ peer, color = colors.text }: { peer: string; co
       : []),
   ];
 
+  // My own chat: only what makes sense there.
+  const items = saved ? all.filter((i) => i.key === 'lock' || i.key === 'wallpaper') : all;
+
   return (
     <>
       <Pressable onPress={() => setOpen(true)} hitSlop={10} accessibilityLabel="المزيد">
@@ -118,6 +153,14 @@ export function ChatMenuButton({ peer, color = colors.text }: { peer: string; co
           ))}
         </View>
       </Modal>
+      <LockSetup
+        visible={setup}
+        onClose={() => setSetup(false)}
+        onDone={() => {
+          setSetup(false);
+          void lock();
+        }}
+      />
       <TimerWheel
         visible={wheel}
         value={settings.timer}

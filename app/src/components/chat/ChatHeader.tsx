@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useChatEngine, usePresence } from '@/chat/ChatProvider';
 import { Avatar } from '@/components/Avatar';
+import { SavedAvatar } from '@/components/SavedAvatar';
 import { presenceText } from '@/lib/presence-text';
 import { colors, spacing } from '@/theme';
 import { useStartCall } from '@/calls/start';
@@ -17,6 +18,7 @@ export function ChatHeader({ peer, name, typing }: { peer: string; name: string;
   const status = typing ? 'يكتب…' : (presenceText(presence) ?? '');
   const highlight = typing || presence?.online;
   const startCall = useStartCall();
+  const saved = useChatEngine()?.isSaved(peer);
   return (
     <View style={styles.header}>
       <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="رجوع">
@@ -26,20 +28,21 @@ export function ChatHeader({ peer, name, typing }: { peer: string; name: string;
       <Pressable
         style={styles.who}
         onPress={() => router.push(`/friend/${peer}`)}
+        disabled={saved}
         accessibilityRole="button"
         accessibilityHint="الملف الشخصي"
       >
-        <Avatar name={name} size={40} id={peer} v={f?.avatarV} color={f?.color} />
+        {saved ? <SavedAvatar size={40} /> : <Avatar name={name} size={40} id={peer} v={f?.avatarV} color={f?.color} />}
         <View style={{ flex: 1 }}>
           <Text style={styles.name} numberOfLines={1}>
             {name}
           </Text>
           <Text style={[styles.sub, highlight && { color: colors.primaryLight }]} numberOfLines={1}>
-            {status}
+            {saved ? 'ما يشوفها إلا أنت' : status}
           </Text>
         </View>
       </Pressable>
-      {Platform.OS !== 'web' || hasWebRtc ? (
+      {(Platform.OS !== 'web' || hasWebRtc) && !saved ? (
         <>
           <Pressable
             onPress={() => startCall(peer, true)}

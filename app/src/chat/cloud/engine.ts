@@ -19,7 +19,11 @@ import { CloudFiles } from './files';
 import type { SavePlace } from '@/camera/save-place';
 import { CloudMemoryStore } from './memories';
 import { SharedWalls } from './walls';
-import { Outbox } from './outbox';
+import { SAVED_NAME, KindInput, ReplyPreview } from '../kinds';
+import { StickerStore } from '@/stickers/store';
+import { stopLive } from './live-share';
+import { Answer, Outbox, OutItem } from './outbox';
+import { QuickReplies } from './quick';
 import { outMessage, toMessage } from './rows';
 import { ReadState } from './unread';
 import { CloudStoryStore } from './stories';
@@ -29,6 +33,8 @@ const FLUSH_MS = 15_000;
 const TYPING_SHOW_MS = 5_000;
 const TYPING_SEND_EVERY_MS = 3_000;
 const KEEP_MESSAGES = 300;
+/** «تعديل»: within two days (the server checks too). */
+const EDIT_MS = 48 * 3600_000;
 
 /**
  * Cloud chats (like Telegram): messages live on the server, encrypted in
@@ -47,6 +53,10 @@ export class ChatEngine {
   stories!: CloudStoryStore;
   /** «مفضلتي» sounds and my own stickers. */
   sounds!: SoundStore;
+  /** «ملصقات»: packs, recent, favourites. */
+  stickers!: StickerStore;
+  /** «الردود السريعة». */
+  quick!: QuickReplies;
   memories!: CloudMemoryStore;
   /** «الذكريات»: where ⬇ saves (this phone, this account). */
   savePlace: SavePlace = 'memories';
@@ -104,6 +114,10 @@ export class ChatEngine {
       await e.stories.load();
       e.sounds = new SoundStore(e.kv, () => e.emit());
       await e.sounds.load();
+      e.stickers = new StickerStore(e.kv, () => e.emit());
+      await e.stickers.load();
+      e.quick = new QuickReplies(e.kv, () => e.emit());
+      await e.quick.load();
       e.memories = new CloudMemoryStore(userId, e.kv, () => e.emit());
       await e.memories.load();
       e.savePlace = (await e.kv.get<SavePlace>('saveplace')) ?? 'memories';
@@ -150,6 +164,8 @@ export class ChatEngine {
     void e.stories.refresh(true);
     void e.memories.refresh();
     void e.walls.refresh();
+    void e.stickers.refresh();
+    void e.quick.refresh();
     void e.sync();
     e.timers.push(setInterval(() => !e.live.ready && void e.sync(), POLL_MS));
     e.timers.push(setInterval(() => e.outbox.items.length && void e.outbox.flush(), FLUSH_MS));
@@ -157,6 +173,8 @@ export class ChatEngine {
     e.timers.push(setInterval(() => e.emit(), 30_000));
     e.appStateSub = AppState.addEventListener('change', (s) => {
       if (s === 'active') {
+        // Edits and answers made meanwhile: open chats are read again.
+        e.opened.clear();
         e.live.resume();
         void e.friends.refresh();
         void e.stories.refresh();
@@ -215,7 +233,10 @@ export class ChatEngine {
   private upsert(peer: string, m: CloudMessage) {
     const before = this.msgs.get(peer) ?? [];
     const isNew = !before.some((x) => x.id === m.id);
-    const list = before.filter((x) => x.id !== m.id && x.clientId !== m.clientId);
+    const list = before
+      .filter((x) => x.id !== m.id && x.clientId !== m.clientId)
+      // Edited: answers show the new words.
+      .map((x) => (x.reply?.id === m.id ? { ...x, reply: { ...x.reply, text: m.text?.slice(0, 120) } } : x));
     list.push(m);
     list.sort((a, b) => b.at - a.at);
     this.msgs.set(peer, list);
@@ -234,6 +255,7 @@ export class ChatEngine {
   // ---------------------------------------------------------------- live events + sync
 
   private onLive(ev: LiveEvent) {
+    if (ev.type === 'ready') this.opened.clear();
     if (ev.type === 'ready' || ev.type === 'message') void this.sync();
     else if (ev.type === 'presence') {
       this.presenceVersion.set(ev.user, (this.presenceVersion.get(ev.user) ?? 0) + 1);
@@ -276,10 +298,7 @@ export class ChatEngine {
     }
     if (ev === 'del') {
       const id = (data as { id: string }).id;
-      this.msgs.set(
-        peer,
-        (this.msgs.get(peer) ?? []).filter((m) => m.id !== id),
-      );
+      this.forget(peer, id);
       void this.saveMsgs(peer);
       void this.refreshChats();
       return this.emit();
@@ -299,6 +318,16 @@ export class ChatEngine {
     // 'state' / 'reload': ask again.
     void this.refreshChats();
     if (ev === 'reload') void this.loadPeer(peer);
+  }
+
+  /** Deleted: gone here, and from the answers to it. */
+  private forget(peer: string, id: string) {
+    this.msgs.set(
+      peer,
+      (this.msgs.get(peer) ?? [])
+        .filter((m) => m.id !== id)
+        .map((m) => (m.reply?.id === id ? { ...m, reply: undefined, replyTo: undefined } : m)),
+    );
   }
 
   private async refreshChats() {
@@ -388,7 +417,17 @@ export class ChatEngine {
   }
 
   friend(peer: string): FriendInfo | null {
+    if (peer === this.userId) return { name: SAVED_NAME, username: '' };
     return this.friends?.get(peer) ?? null;
+  }
+
+  /** «الرسائل المحفوظة»: my own chat. */
+  isSaved(peer: string) {
+    return peer === this.userId;
+  }
+
+  isLocked(peer: string) {
+    return !!this.chats.find((c) => c.peer === peer)?.locked;
   }
 
   /** «رمز الأمان» is for end-to-end chats only (a future secret chat). */
@@ -417,7 +456,7 @@ export class ChatEngine {
   async conversations(): Promise<Conversation[]> {
     if (this.unavailable) return [];
     const rows: Conversation[] = this.chats.map((c) => {
-      const f = this.friends.get(c.peer);
+      const f = this.friend(c.peer);
       const last = this.message(c.peer, c.last);
       return {
         peer: c.peer,
@@ -426,14 +465,17 @@ export class ChatEngine {
         deleted: f?.deleted,
         color: f?.color,
         avatarV: f?.avatarV,
-        lastText: previewOf(last),
+        // A locked chat's words stay behind its lock.
+        lastText: c.locked ? 'محادثة مقفلة' : previewOf(last),
         lastAt: last.at,
         lastMine: last.mine,
-        lastStatus: last.kind === 'system' ? undefined : last.status,
+        lastStatus: last.kind === 'system' || c.locked || this.isSaved(c.peer) ? undefined : last.status,
         unread: c.unread || (c.markedUnread ? 1 : 0),
         count: this.msgs.get(c.peer)?.length ?? 0,
         pinnedAt: c.pinnedAt,
         archived: c.archived,
+        locked: c.locked,
+        saved: this.isSaved(c.peer),
         muted: c.muted,
         markedUnread: c.markedUnread,
       };
@@ -442,14 +484,33 @@ export class ChatEngine {
     for (const o of this.outbox.items) {
       const row = rows.find((r) => r.peer === o.peer);
       const m = outMessage(o);
-      if (row && row.lastAt > o.at) continue;
+      if (row && (row.lastAt > o.at || row.locked)) continue;
       const next = { lastText: previewOf(m), lastAt: o.at, lastMine: true, lastStatus: m.status };
       if (row) Object.assign(row, next);
       else {
-        const f = this.friends.get(o.peer);
-        rows.push({ peer: o.peer, name: f?.name ?? '…', username: f?.username ?? '', unread: 0, ...next });
+        const f = this.friend(o.peer);
+        rows.push({
+          peer: o.peer,
+          saved: this.isSaved(o.peer),
+          name: f?.name ?? '…',
+          username: f?.username ?? '',
+          unread: 0,
+          ...next,
+        });
       }
     }
+    // «الرسائل المحفوظة» is always there, last until something is in it.
+    if (!rows.some((x) => x.saved))
+      rows.push({
+        peer: this.userId,
+        name: SAVED_NAME,
+        username: '',
+        saved: true,
+        lastText: 'احفظ هنا رسائلك وصورك وملفاتك',
+        lastAt: 0,
+        lastMine: false,
+        unread: 0,
+      });
     return rows.sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || b.lastAt - a.lastAt);
   }
 
@@ -485,12 +546,70 @@ export class ChatEngine {
     return this.outbox.progress;
   }
 
-  sendText(peer: string, text: string, storyReply = false) {
-    return this.outbox.sendText(peer, text, storyReply);
+  sendText(peer: string, text: string, storyReply = false, reply?: Answer) {
+    return this.outbox.sendText(peer, text, storyReply, reply);
   }
 
-  sendFile(peer: string, picked: Picked, once = false) {
-    return this.outbox.sendFile(peer, picked, once);
+  sendFile(peer: string, picked: Picked, once = false, reply?: Answer) {
+    return this.outbox.sendFile(peer, picked, once, reply);
+  }
+
+  /** A contact, checklist, place or sticker. */
+  sendKind(peer: string, input: KindInput, shown: NonNullable<OutItem['shown']>, reply?: Answer) {
+    this.outbox.sendKind(peer, input, shown, reply);
+  }
+
+  /** What an answer to this message carries (null: not on the server yet, or can't be answered). */
+  replyTo(m: ChatMessage): ReplyPreview | null {
+    if (!m.sid || m.kind === 'system' || m.deleted) return null;
+    return {
+      id: m.sid,
+      clientId: m.id,
+      sender: m.mine ? this.userId : m.peer,
+      kind: m.kind,
+      text: m.text?.slice(0, 120) || undefined,
+      file: m.file?.kind,
+    };
+  }
+
+  canEdit(m: ChatMessage) {
+    if (!m.mine || !m.sid || m.kind !== 'text' || m.forwarded) return false;
+    return this.isSaved(m.peer) || Date.now() - m.at < EDIT_MS;
+  }
+
+  /** «تعديل». Throws when the server refuses or can't be reached. */
+  async edit(peer: string, id: string, text: string) {
+    const m = this.find(peer, id);
+    if (!m) return;
+    const { message } = await cloudApi.editMessage(m.id, text);
+    this.upsert(peer, message);
+  }
+
+  /** «قائمة المهام»: shows at once, put back when it can't be saved. */
+  async changeList(peer: string, id: string, change: { item: string; done: boolean } | { add: string }) {
+    const m = this.find(peer, id);
+    if (!m?.list) return;
+    if ('item' in change)
+      this.upsert(peer, {
+        ...m,
+        list: { ...m.list, items: m.list.items.map((i) => (i.id === change.item ? { ...i, done: change.done } : i)) },
+      });
+    try {
+      await cloudApi.changeList(m.id, change);
+    } catch (e) {
+      if ('item' in change) this.upsert(peer, m);
+      throw e;
+    }
+  }
+
+  /** A message made outside the outbox («موقع مباشر»). */
+  sent(peer: string, m: CloudMessage) {
+    this.upsert(peer, m);
+  }
+
+  async stopLive(peer: string, id: string) {
+    const m = this.find(peer, id);
+    if (m) await stopLive(m.id);
   }
 
   async sendCapture(peer: string, what: Capture, story = false) {
@@ -511,27 +630,23 @@ export class ChatEngine {
     if (await this.outbox.remove(id)) return this.emit();
     const m = this.find(peer, id);
     if (!m) return;
-    this.msgs.set(
-      peer,
-      (this.msgs.get(peer) ?? []).filter((x) => x !== m),
-    );
+    this.forget(peer, m.id);
     this.emit();
+    if (m.place?.live && m.sender === this.userId) await stopLive(m.id).catch(() => undefined);
     await cloudApi.deleteMessage(m.id, false).catch(() => undefined);
   }
 
   /** Like Telegram: my own messages, any time, gone from both sides. */
   canDeleteForEveryone(m: ChatMessage) {
-    return m.mine && !!m.sid && (m.kind === 'text' || m.kind === 'file');
+    return m.mine && !!m.sid && m.kind !== 'system' && m.kind !== 'call' && !this.isSaved(m.peer);
   }
 
   async deleteForEveryone(peer: string, id: string) {
     const m = this.find(peer, id);
     if (!m || m.sender !== this.userId) return;
-    this.msgs.set(
-      peer,
-      (this.msgs.get(peer) ?? []).filter((x) => x !== m),
-    );
+    this.forget(peer, m.id);
     this.emit();
+    if (m.place?.live) await stopLive(m.id).catch(() => undefined);
     await cloudApi.deleteMessage(m.id, true);
   }
 
@@ -555,7 +670,7 @@ export class ChatEngine {
   }
 
   /** Pin (up to 5), archive (silent), mark unread. Throws when the server refuses. */
-  async setChatState(peer: string, s: { pinned?: boolean; archived?: boolean; unread?: boolean }) {
+  async setChatState(peer: string, s: { pinned?: boolean; archived?: boolean; unread?: boolean; locked?: boolean }) {
     if (s.unread) this.reading.forget(peer);
     await cloudApi.state(peer, s);
     await this.refreshChats();
@@ -568,15 +683,20 @@ export class ChatEngine {
 
   canForward(m: ChatMessage) {
     if (!m.sid || m.file?.once || m.fileState === 'viewed') return false;
-    if (m.kind !== 'text' && m.kind !== 'file') return false;
+    if (m.kind === 'system' || m.kind === 'call' || m.place?.live) return false;
     return !this.chatSettings(m.peer).noShare;
   }
 
-  async forward(fromPeer: string, id: string, toPeers: string[]) {
-    const m = this.find(fromPeer, id);
-    if (!m) return 0;
-    for (const peer of toPeers) this.outbox.add({ peer, clientId: randomId(), at: Date.now(), forwardOf: m.id });
-    return toPeers.length;
+  /** One or more messages, in the order they were written. */
+  async forward(fromPeer: string, ids: string[], toPeers: string[]) {
+    const list = ids
+      .map((id) => this.find(fromPeer, id))
+      .filter((m) => !!m)
+      .sort((a, b) => a.at - b.at);
+    const now = Date.now();
+    for (const peer of toPeers)
+      list.forEach((m, i) => this.outbox.add({ peer, clientId: randomId(), at: now + i, forwardOf: m.id }));
+    return list.length * toPeers.length;
   }
 
   async setSavePlace(place: SavePlace) {

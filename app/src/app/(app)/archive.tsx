@@ -11,7 +11,7 @@ import { colors, spacing } from '@/theme';
 export default function ArchiveScreen() {
   const { conversations } = useConversations();
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const list = (conversations ?? []).filter((c) => c.archived);
+  const list = (conversations ?? []).filter((c) => c.archived && !c.locked);
   const chosen = list.filter((c) => picked.has(c.peer));
   const toggle = (peer: string) =>
     setPicked((p) => {

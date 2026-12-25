@@ -106,6 +106,19 @@ export async function pickPhotoOrVideo(): Promise<Picked | null> {
   };
 }
 
+/** «موسيقى»: a sound file; plays inside the chat. */
+export async function pickMusic(): Promise<Picked | null> {
+  const r = await DocumentPicker.getDocumentAsync({ type: 'audio/*', copyToCacheDirectory: true, multiple: false });
+  const a = r.canceled ? null : r.assets[0];
+  if (!a) return null;
+  const c = await contentOf(a.uri, a.size, a.file);
+  return {
+    bytes: c.bytes,
+    file: c.file,
+    info: { kind: 'audio', name: a.name ?? 'music.mp3', mime: a.mimeType ?? 'audio/mpeg', size: c.size },
+  };
+}
+
 /** Any file (documents, archives, audio…). */
 export async function pickAnyFile(): Promise<Picked | null> {
   const r = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false });

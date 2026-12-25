@@ -77,6 +77,12 @@ export function toMessage(m: CloudMessage, ctx: MessageContext): ChatMessage {
     fwdUsername: m.fwd?.username,
     storyReply: m.storyReply,
     call: m.call,
+    reply: m.reply,
+    edited: m.editedAt ? true : undefined,
+    contact: m.contact,
+    place: m.place,
+    list: m.list,
+    sticker: m.sticker,
   };
 }
 
@@ -86,8 +92,10 @@ export function outMessage(o: OutItem): ChatMessage {
     id: o.clientId,
     peer: o.peer,
     mine: true,
-    kind: o.file ? 'file' : 'text',
-    text: o.text ?? '',
+    kind: o.file ? 'file' : (o.shown?.kind ?? 'text'),
+    text: o.text ?? o.shown?.text ?? '',
+    ...o.shown?.body,
+    reply: o.reply,
     at: o.at,
     status: o.failed ? 'failed' : 'pending',
     storyReply: o.storyReply,

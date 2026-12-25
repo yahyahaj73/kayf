@@ -177,3 +177,24 @@ export function usePendingRequests() {
   useEngineTick(engine);
   return engine?.pendingRequests() ?? 0;
 }
+
+/** «ملصقات»: my packs, recent and favourites (live). */
+export function useStickers() {
+  const engine = useChatEngine();
+  useEngineTick(engine);
+  return engine?.stickers ?? null;
+}
+
+/** «الردود السريعة» (live). */
+export function useQuickReplies() {
+  const engine = useChatEngine();
+  useEngineTick(engine);
+  return engine?.quick ?? null;
+}
+
+/** «قفل المحادثة» is on for this chat (live). */
+export function useChatLocked(peer: string) {
+  const engine = useChatEngine();
+  useEngineTick(engine);
+  return engine?.isLocked(peer) ?? false;
+}

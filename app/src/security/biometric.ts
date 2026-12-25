@@ -27,9 +27,12 @@ export async function describeMethod(): Promise<string> {
   return 'رمز الجوال';
 }
 
-export async function authenticate(): Promise<boolean> {
+/** Ready to be asked (nothing to prepare on phones). */
+export const prepare = isAvailable;
+
+export async function authenticate(message = 'افتح كيف'): Promise<boolean> {
   const result = await LocalAuthentication.authenticateAsync({
-    promptMessage: 'افتح كيف',
+    promptMessage: message,
     cancelLabel: 'إلغاء',
     fallbackLabel: 'استخدم رمز الجوال',
     // false = allow the device passcode when biometrics fail.

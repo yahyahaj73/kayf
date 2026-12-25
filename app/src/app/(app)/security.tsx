@@ -79,6 +79,12 @@ export default function SecurityScreen() {
             }
           />
           <ListRow
+            title="قفل المحادثات"
+            subtitle="الرمز أو البصمة للمحادثات اللي تقفلها من ⋮"
+            icon="chatbubble-ellipses"
+            onPress={() => router.push('/lock-settings')}
+          />
+          <ListRow
             title="التحقق بخطوتين"
             subtitle={p ? (p.twoStep.enabled ? 'مفعّل' : 'متوقف') : ''}
             icon="key"

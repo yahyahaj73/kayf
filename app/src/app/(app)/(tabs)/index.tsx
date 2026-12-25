@@ -22,7 +22,8 @@ export default function ChatsScreen() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const list = useMemo(() => {
     const term = q.trim().toLowerCase();
-    const all = conversations ?? [];
+    // Locked chats are only in their own list, not even found by name.
+    const all = (conversations ?? []).filter((c) => !c.locked || c.saved);
     // Searching finds archived chats too.
     return term
       ? all.filter((c) => c.name.toLowerCase().includes(term) || c.username.toLowerCase().includes(term))
@@ -37,9 +38,10 @@ export default function ChatsScreen() {
     });
   // Only chats still in this list (one may have been archived on another phone).
   const chosen = list.filter((c) => picked.has(c.peer));
-  const archived = (conversations ?? []).filter((c) => c.archived);
+  const archived = (conversations ?? []).filter((c) => c.archived && !c.locked);
+  const locked = (conversations ?? []).filter((c) => c.locked && !c.saved);
 
-  const empty = !loading && (conversations ?? []).length === 0;
+  const empty = !loading && !(conversations ?? []).some((c) => !c.saved || c.lastAt);
 
   return (
     <Screen edges={['top']}>
@@ -88,19 +90,37 @@ export default function ChatsScreen() {
           keyExtractor={(c) => c.peer}
           extraData={picked}
           ListHeaderComponent={
-            archived.length > 0 && !q.trim() ? (
-              <Pressable
-                style={styles.archive}
-                onPress={() => router.push('/archive')}
-                accessibilityRole="button"
-                accessibilityLabel={`الأرشيف، ${archived.length}`}
-              >
-                <View style={styles.archiveIcon}>
-                  <Ionicons name="archive" size={24} color={colors.textMuted} />
-                </View>
-                <Text style={styles.archiveText}>الأرشيف ({archived.length})</Text>
-              </Pressable>
-            ) : undefined
+            q.trim() ? undefined : (
+              <>
+                {locked.length ? (
+                  <Pressable
+                    style={styles.archive}
+                    onPress={() => router.push('/locked')}
+                    accessibilityRole="button"
+                    accessibilityLabel={`المحادثات المقفلة، ${locked.length}`}
+                  >
+                    <View style={styles.archiveIcon}>
+                      <Ionicons name="lock-closed" size={24} color={colors.textMuted} />
+                    </View>
+                    <Text style={styles.archiveText}>المحادثات المقفلة ({locked.length})</Text>
+                    {locked.some((c) => c.unread) ? <View style={styles.dot} /> : null}
+                  </Pressable>
+                ) : null}
+                {archived.length ? (
+                  <Pressable
+                    style={styles.archive}
+                    onPress={() => router.push('/archive')}
+                    accessibilityRole="button"
+                    accessibilityLabel={`الأرشيف، ${archived.length}`}
+                  >
+                    <View style={styles.archiveIcon}>
+                      <Ionicons name="archive" size={24} color={colors.textMuted} />
+                    </View>
+                    <Text style={styles.archiveText}>الأرشيف ({archived.length})</Text>
+                  </Pressable>
+                ) : null}
+              </>
+            )
           }
           contentContainerStyle={{ gap: spacing.xs, paddingBottom: spacing.lg }}
           renderItem={({ item }) => (
@@ -163,5 +183,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary },
   archiveText: { color: colors.textMuted, fontSize: 16, fontWeight: '700' },
 });

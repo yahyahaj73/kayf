@@ -97,6 +97,11 @@ if (before) check('its notification doesn’t say who', before.body.includes('ta
 else check('push log', false, 'no pushes');
 await lock(B, A, false);
 
+const pw = (who, password) => call('POST', '/api/account/check-password', { token: who.token, body: { password } });
+check('a forgotten code: the account’s password is checked', (await pw(B, 'member-pass-1')).body.right === true && (await pw(B, 'wrong')).body.right === false);
+for (let i = 0; i < 9; i += 1) await pw(B, 'wrong');
+check('not without end', (await pw(B, 'member-pass-1')).status === 429);
+
 // ---- جهة اتصال، قائمة مهام
 r = await send(A, B, { contact: { userId: C.id } });
 check('a friend as a contact', r.body.message.kind === 'contact' && r.body.message.contact.username === C.u && r.body.message.text.includes(C.u), r.body);

@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Conversation } from '@/chat/engine';
 import { Avatar } from '@/components/Avatar';
+import { SavedAvatar } from '@/components/SavedAvatar';
 import { timeLabel } from '@/lib/time';
 import { colors, radius, spacing } from '@/theme';
 import { StatusTicks } from './StatusTicks';
@@ -28,7 +29,11 @@ export function ChatRow({
       accessibilityState={{ selected }}
     >
       <View>
-        <Avatar name={chat.name} size={52} id={chat.peer} v={chat.avatarV} color={chat.color} />
+        {chat.saved ? (
+          <SavedAvatar size={52} />
+        ) : (
+          <Avatar name={chat.name} size={52} id={chat.peer} v={chat.avatarV} color={chat.color} />
+        )}
         {selected ? (
           <View style={styles.check}>
             <Ionicons name="checkmark" size={14} color="#fff" />
@@ -41,10 +46,11 @@ export function ChatRow({
             <Text style={styles.name} numberOfLines={1}>
               {chat.name}
             </Text>
+            {chat.locked ? <Ionicons name="lock-closed" size={14} color={colors.textFaint} /> : null}
             {chat.muted ? <Ionicons name="notifications-off" size={14} color={colors.textFaint} /> : null}
           </View>
           <Text style={[styles.time, chat.unread > 0 && !quiet && { color: colors.primaryLight }]}>
-            {timeLabel(chat.lastAt)}
+            {chat.lastAt ? timeLabel(chat.lastAt) : ''}
           </Text>
         </View>
         <View style={styles.line}>

@@ -1,14 +1,15 @@
+import type { Kinds, ReplyPreview } from '../kinds';
 import type { FileInfo, FileState } from '../media/types';
 
 /** Shared types and limits of the chat engine. */
 
 export type MessageStatus = 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
 
-export interface ChatMessage {
+export interface ChatMessage extends Kinds {
   id: string; // the sender's id (clientId)
   peer: string;
   mine: boolean;
-  kind: 'text' | 'system' | 'file' | 'call';
+  kind: 'text' | 'system' | 'file' | 'call' | 'contact' | 'place' | 'list' | 'sticker';
   text: string | null; // null = deleted
   at: number; // sender's time (ms)
   status?: MessageStatus; // mine only
@@ -33,6 +34,10 @@ export interface ChatMessage {
   fwdName?: string;
   fwdUser?: string;
   fwdUsername?: string;
+  /** «رد»: what it answers (absent when that message is gone). */
+  reply?: ReplyPreview;
+  /** «معدّلة». */
+  edited?: boolean;
 }
 
 export type CallOutcome = 'done' | 'missed' | 'rejected' | 'busy' | 'cancelled' | 'failed';
@@ -62,6 +67,10 @@ export interface Conversation {
   /** Cloud chats: pinned (time), archived, muted, marked unread. */
   pinnedAt?: number | null;
   archived?: boolean;
+  /** «قفل المحادثة»: only behind the fingerprint / code. */
+  locked?: boolean;
+  /** «الرسائل المحفوظة». */
+  saved?: boolean;
   muted?: boolean;
   markedUnread?: boolean;
 }

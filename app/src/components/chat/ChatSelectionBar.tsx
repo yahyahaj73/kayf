@@ -24,6 +24,8 @@ export function ChatSelectionBar({ chats, onDone }: { chats: Conversation[]; onD
   const engine = useChatEngine();
   const [sheet, setSheet] = useState<'none' | 'mute' | 'more' | 'delete'>('none');
   const one = chats.length === 1 ? chats[0]! : null;
+  // «الرسائل المحفوظة» can't be muted, blocked or deleted «from the other side».
+  const saved = chats.some((c) => c.saved);
   const allMuted = chats.every((c) => c.muted);
   const allArchived = chats.every((c) => c.archived);
   const allPinned = chats.every((c) => c.pinnedAt);
@@ -85,17 +87,19 @@ export function ChatSelectionBar({ chats, onDone }: { chats: Conversation[]; onD
       icon: allUnread ? 'mail-open-outline' : 'mail-unread-outline',
     },
     { key: 'clear', label: 'مسح السجل', icon: 'brush-outline' },
-    { key: 'block', label: 'حظر', icon: 'ban-outline', danger: true },
+    ...(saved ? [] : [{ key: 'block', label: 'حظر', icon: 'ban-outline' as const, danger: true }]),
   ];
 
   return (
     <View style={styles.bar}>
       {button('close', 'إلغاء التحديد', onDone)}
       <Text style={styles.count}>{chats.length}</Text>
-      {button(allMuted ? 'notifications' : 'notifications-off', allMuted ? 'إلغاء الكتم' : 'كتم', () => {
-        if (allMuted) void each((p) => engine!.muteChat(p, 'off'));
-        else setSheet('mute');
-      })}
+      {saved
+        ? null
+        : button(allMuted ? 'notifications' : 'notifications-off', allMuted ? 'إلغاء الكتم' : 'كتم', () => {
+            if (allMuted) void each((p) => engine!.muteChat(p, 'off'));
+            else setSheet('mute');
+          })}
       {button(allArchived ? 'arrow-undo' : 'archive', allArchived ? 'إلغاء الأرشفة' : 'أرشفة', () => {
         void each((p) => engine!.setChatState(p, { archived: !allArchived }));
       })}
@@ -116,6 +120,7 @@ export function ChatSelectionBar({ chats, onDone }: { chats: Conversation[]; onD
       />
       <DeleteChats
         visible={sheet === 'delete'}
+        saved={saved}
         name={one?.name ?? null}
         count={chats.length}
         onClose={() => setSheet('none')}
@@ -131,12 +136,14 @@ export function ChatSelectionBar({ chats, onDone }: { chats: Conversation[]; onD
 /** «حذف المحادثة نهائياً مع X؟» + ☐ «حذف من عند X أيضاً». */
 function DeleteChats({
   visible,
+  saved,
   name,
   count,
   onClose,
   onDelete,
 }: {
   visible: boolean;
+  saved: boolean;
   name: string | null;
   count: number;
   onClose: () => void;
@@ -153,23 +160,31 @@ function DeleteChats({
       <View style={styles.center} pointerEvents="box-none">
         <View style={styles.dialog}>
           <Text style={styles.title}>{name ? 'حذف المحادثة' : `حذف ${count} محادثات`}</Text>
-          <Text style={styles.text}>{name ? `حذف المحادثة نهائياً مع ${name}؟` : 'حذف المحادثات المحددة نهائياً؟'}</Text>
-          <Pressable
-            style={styles.tick}
-            onPress={() => setBoth(!both)}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: both }}
-          >
-            <Ionicons
-              name={both ? 'checkbox' : 'square-outline'}
-              size={24}
-              color={both ? colors.primaryLight : colors.textMuted}
-            />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.tickText}>{name ? `حذف من عند ${name} أيضاً` : 'حذف من عندهم أيضاً'}</Text>
-              <Text style={styles.hint}>تنحذف رسائلك أنت من جواله، ورسائله تبقى عنده.</Text>
-            </View>
-          </Pressable>
+          <Text style={styles.text}>
+            {saved && name
+              ? 'حذف كل رسائلك المحفوظة نهائياً؟'
+              : name
+                ? `حذف المحادثة نهائياً مع ${name}؟`
+                : 'حذف المحادثات المحددة نهائياً؟'}
+          </Text>
+          {saved ? null : (
+            <Pressable
+              style={styles.tick}
+              onPress={() => setBoth(!both)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: both }}
+            >
+              <Ionicons
+                name={both ? 'checkbox' : 'square-outline'}
+                size={24}
+                color={both ? colors.primaryLight : colors.textMuted}
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.tickText}>{name ? `حذف من عند ${name} أيضاً` : 'حذف من عندهم أيضاً'}</Text>
+                <Text style={styles.hint}>تنحذف رسائلك أنت من جواله، ورسائله تبقى عنده.</Text>
+              </View>
+            </Pressable>
+          )}
           <View style={styles.actions}>
             <Pressable
               onPress={() => {

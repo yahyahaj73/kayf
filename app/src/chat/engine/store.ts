@@ -24,6 +24,7 @@ export function callLabel(m: ChatMessage): string {
 export function previewOf(m: ChatMessage): string {
   if (m.kind === 'call' && m.call) return callLabel(m);
   if (m.deleted || (m.text === null && m.kind !== 'file')) return 'تم حذف هذه الرسالة';
+  if (m.kind === 'sticker') return `${m.text ?? ''} ملصق`.trim();
   if (m.kind !== 'file' || !m.file) return m.text ?? '';
   if (m.fileState === 'viewed') return m.file.kind === 'voice' ? '🎤 رسالة صوتية (تم العرض)' : '🔂 تم العرض';
   const once = m.file.once ? '🔂 ' : '';
@@ -33,6 +34,8 @@ export function previewOf(m: ChatMessage): string {
     file: `📎 ${m.file.name}`,
     voice: '🎤 رسالة صوتية',
     videonote: '📹 رسالة فيديو',
+    audio: `🎵 ${m.file.name}`,
+    sticker: '🙂 ملصق',
   }[m.file.kind];
   return once + label;
 }

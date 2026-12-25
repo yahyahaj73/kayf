@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, Stack, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useChatSettings, useMessages, useWallpaper } from '@/chat/ChatProvider';
@@ -9,37 +10,62 @@ import { WallBanner } from '@/components/wallpaper/WallBanner';
 import { WallpaperView } from '@/components/wallpaper/WallpaperView';
 import { enablePush } from '@/push';
 import { ChatMessage } from '@/chat/engine';
-import { pickAnyFile, pickPhotoOrVideo, TooLargeError } from '@/chat/media/pick';
+import { ReplyPreview, replyLine, Sticker } from '@/chat/kinds';
+import { bytesOf, pickAnyFile, pickMusic, pickPhotoOrVideo, TooLargeError } from '@/chat/media/pick';
 import { Picked, MAX_FILE_TEXT } from '@/chat/media/types';
+import { Attach, AttachStrip } from '@/components/chat/AttachStrip';
 import { ChatHeader } from '@/components/chat/ChatHeader';
 import { Composer } from '@/components/chat/Composer';
 import { ForwardSheet } from '@/components/chat/ForwardSheet';
+import { ListMaker } from '@/components/chat/ListMaker';
+import { DeleteMessages, MessageSelectionBar } from '@/components/chat/MessageSelectionBar';
+import { QuickSheet } from '@/components/chat/QuickSheet';
+import { ComposerStrip } from '@/components/chat/ReplyStrip';
+import { useSelection } from '@/components/chat/useSelection';
+import { LockGate } from '@/components/lock/LockGate';
 import { useNoShare } from '@/security/useNoShare';
+import { chatLock } from '@/security/chat-lock';
 import { useAppActive } from '@/lib/useAppActive';
 import { useKeyboardInset } from '@/lib/useKeyboardInset';
 import { MessageBubble } from '@/components/chat/MessageBubble';
-import { Sheet } from '@/components/Sheet';
+import { Sheet, SheetOption } from '@/components/Sheet';
+import type { SavedSticker } from '@/sounds/store';
 import { dayLabel } from '@/lib/time';
 import { colors, radius, spacing } from '@/theme';
 import { notice } from '@/lib/confirm';
+import { KayfPlace } from '@modules/kayf-place';
 
 type Row = ChatMessage | { kind: 'day'; id: string; label: string };
 
 const say = (msg: string) => notice(msg);
+const OFFLINE = 'تأكد من الإنترنت وحاول مرة ثانية';
 
-/**
- * One conversation. Screenshots are allowed, except with «تعطيل المشاركة»
- * (useNoShare); view-once media is always blocked, in its own viewer.
- */
+/** One conversation; a locked one opens with the fingerprint / code first. */
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const peer = String(id);
+  return (
+    <LockGate peer={String(id)}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <Chat key={String(id)} peer={String(id)} />
+    </LockGate>
+  );
+}
+
+/**
+ * Screenshots are allowed, except with «تعطيل المشاركة» (useNoShare);
+ * view-once media is always blocked, in its own viewer.
+ */
+function Chat({ peer }: { peer: string }) {
   const { engine, messages, typing } = useMessages(peer);
   const listRef = useRef<FlatList<Row>>(null);
-  const [attachOpen, setAttachOpen] = useState(false);
+  const [sheet, setSheet] = useState<'none' | 'attach' | 'list' | 'quick' | 'contact'>('none');
   const [pending, setPending] = useState<Picked | null>(null); // picked, choosing permanent / once
-  const [actionsFor, setActionsFor] = useState<ChatMessage | null>(null);
-  const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
+  const [menuFor, setMenuFor] = useState<ChatMessage | null>(null);
+  const [forwarding, setForwarding] = useState<string[] | null>(null);
+  const [deleting, setDeleting] = useState<ChatMessage[] | null>(null);
+  const [answer, setAnswer] = useState<ReplyPreview | null>(null);
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [jumped, setJumped] = useState<string | null>(null);
   const settings = useChatSettings(peer);
   const wallpaper = useWallpaper(peer);
   useNoShare(`chat-noshare-${peer}`, [peer]);
@@ -76,51 +102,186 @@ export default function ChatScreen() {
     return out;
   }, [messages]);
 
-  const toBottom = () => listRef.current?.scrollToOffset({ offset: 0, animated: true });
+  // ---------------------------------------------------------------- selecting
 
-  async function pick(what: string) {
+  const pickable = useMemo(() => (messages ?? []).filter((m) => m.kind !== 'system' && !m.deleted), [messages]);
+  const sel = useSelection(pickable.map((m) => m.id));
+  const chosen = pickable.filter((m) => sel.picked.has(m.id));
+  const selecting = chosen.length > 0;
+  const { clear } = sel;
+  useEffect(() => {
+    if (!selecting) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      clear();
+      return true;
+    });
+    return () => back.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selecting]);
+
+  async function copy(list: ChatMessage[]) {
+    const text = list.filter((m) => m.text && m.kind !== 'file').map((m) => m.text);
+    await Clipboard.setStringAsync(text.join('\n'));
+    clear();
+  }
+
+  async function remove(list: ChatMessage[], both: boolean) {
+    setDeleting(null);
+    clear();
     try {
-      const p = what === 'media' ? await pickPhotoOrVideo() : await pickAnyFile();
+      for (const m of list) {
+        if (both && engine?.canDeleteForEveryone(m)) await engine.deleteForEveryone(peer, m.id);
+        else await engine?.deleteForMe(peer, m.id);
+      }
+    } catch {
+      notice('ما انحذفت كل الرسائل', OFFLINE);
+    }
+  }
+
+  // ---------------------------------------------------------------- sending
+
+  const toBottom = () => listRef.current?.scrollToOffset({ offset: 0, animated: true });
+  /** The message being answered, once. */
+  const takeAnswer = () => {
+    setAnswer(null);
+    return answer;
+  };
+
+  async function onText(text: string) {
+    if (!editing) {
+      void engine?.sendText(peer, text, false, takeAnswer());
+      return toBottom();
+    }
+    const clean = text.trim();
+    if (!clean) return;
+    if (clean !== editing.text) {
+      try {
+        await engine?.edit(peer, editing.id, clean);
+      } catch {
+        return notice('ما انحفظ التعديل', OFFLINE);
+      }
+    }
+    setEditing(null);
+  }
+
+  async function send(p: Picked, once: boolean) {
+    await engine?.sendFile(peer, p, once, takeAnswer());
+    toBottom();
+  }
+
+  async function attach(what: Attach) {
+    if (what === 'place') return router.push(`/place?peer=${peer}`);
+    if (what === 'list' || what === 'quick' || what === 'contact') return setSheet(what);
+    try {
+      const p = await chatLock.away(what === 'media' ? pickPhotoOrVideo : what === 'music' ? pickMusic : pickAnyFile);
       if (!p) return;
       // Photos and videos can be sent "view once"; other files are always kept.
-      if (p.info.kind === 'image' || p.info.kind === 'video') setPending(p);
+      if ((p.info.kind === 'image' || p.info.kind === 'video') && !engine?.isSaved(peer)) setPending(p);
       else await send(p, false);
     } catch (e) {
       say(e instanceof TooLargeError ? `الحد الأقصى للملف ${MAX_FILE_TEXT}` : 'تعذّر فتح الملف');
     }
   }
 
-  async function send(p: Picked, once: boolean) {
-    await engine?.sendFile(peer, p, once);
+  function sendSticker(s: Sticker) {
+    engine?.sendKind(peer, { sticker: s.id }, { kind: 'sticker', text: s.emoji, body: { sticker: s } }, takeAnswer());
+    engine?.stickers.used(s);
     toBottom();
   }
 
-  const actionOptions = (m: ChatMessage) => [
-    ...(engine?.canForward(m) ? [{ key: 'forward', label: 'تحويل', icon: 'arrow-redo-outline' as const }] : []),
-    ...(m.kind === 'text' && m.text && !settings.noShare
+  async function sendMine(s: SavedSticker) {
+    try {
+      const bytes = await bytesOf(s.uri);
+      const info = { kind: 'sticker' as const, name: 'sticker.png', mime: 'image/png', size: bytes.length };
+      await send({ bytes, info: { ...info, width: Math.round(s.width), height: Math.round(s.height) } }, false);
+    } catch {
+      say('تعذّر إرسال الملصق');
+    }
+  }
+
+  function sendContacts(ids: string[]) {
+    for (const userId of ids) {
+      const f = engine?.friend(userId);
+      if (!f) continue;
+      engine?.sendKind(
+        peer,
+        { contact: { userId } },
+        { kind: 'contact', text: `👤 ${f.name}`, body: { contact: { name: f.name, userId, username: f.username } } },
+        takeAnswer(),
+      );
+    }
+    toBottom();
+  }
+
+  async function sendPhoneContact() {
+    setSheet('none');
+    try {
+      const c = await chatLock.away(() => KayfPlace!.pickContact());
+      if (!c) return;
+      const name80 = c.name.slice(0, 80);
+      engine?.sendKind(
+        peer,
+        { contact: { name: name80, phone: c.phone } },
+        { kind: 'contact', text: `👤 ${name80}`, body: { contact: { name: name80, phone: c.phone } } },
+        takeAnswer(),
+      );
+      toBottom();
+    } catch {
+      say('تعذّر فتح جهات الاتصال');
+    }
+  }
+
+  // ---------------------------------------------------------------- one message
+
+  const menuOptions = (m: ChatMessage): SheetOption[] => [
+    ...(engine?.replyTo(m) && !gone ? [{ key: 'reply', label: 'رد', icon: 'arrow-undo-outline' as const }] : []),
+    ...(m.text && m.kind !== 'file' && m.kind !== 'sticker' && !settings.noShare
       ? [{ key: 'copy', label: 'نسخ', icon: 'copy-outline' as const }]
       : []),
-    { key: 'me', label: 'حذف من جوالي', icon: 'trash-outline' as const, danger: true },
-    ...(engine?.canDeleteForEveryone(m)
-      ? [{ key: 'all', label: 'حذف للجميع', icon: 'trash' as const, danger: true, hint: 'خلال يومين من الإرسال' }]
-      : []),
+    ...(engine?.canForward(m) ? [{ key: 'forward', label: 'تحويل', icon: 'arrow-redo-outline' as const }] : []),
+    ...(engine?.canEdit(m) && !gone ? [{ key: 'edit', label: 'تعديل', icon: 'pencil-outline' as const }] : []),
+    { key: 'select', label: 'تحديد', icon: 'checkmark-circle-outline' },
+    { key: 'delete', label: 'حذف', icon: 'trash-outline', danger: true },
   ];
 
-  async function act(key: string, m: ChatMessage) {
-    if (key === 'copy' && m.text) {
-      await Clipboard.setStringAsync(m.text);
+  function act(key: string, m: ChatMessage) {
+    if (key === 'reply') {
+      setEditing(null);
+      setAnswer(engine!.replyTo(m));
     }
-    if (key === 'forward') setForwarding(m);
-    if (key === 'me') await engine?.deleteForMe(peer, m.id);
-    if (key === 'all') await engine?.deleteForEveryone(peer, m.id);
+    if (key === 'copy') void copy([m]);
+    if (key === 'forward') setForwarding([m.id]);
+    if (key === 'edit') {
+      setAnswer(null);
+      setEditing({ id: m.id, text: m.text ?? '' });
+    }
+    if (key === 'select') sel.toggle(m.id);
+    if (key === 'delete') setDeleting([m]);
+  }
+
+  function jumpTo(id: string) {
+    const index = rows.findIndex((r) => r.id === id);
+    if (index < 0) return notice('الرسالة قديمة', 'ارجع لفوق في المحادثة عشان تشوفها.');
+    listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
+    setJumped(id);
+    setTimeout(() => setJumped((j) => (j === id ? null : j)), 1600);
   }
 
   const keyboardInset = useKeyboardInset();
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <Stack.Screen options={{ headerShown: false }} />
-      <ChatHeader peer={peer} name={name} typing={typing} />
+      {selecting ? (
+        <MessageSelectionBar
+          messages={chosen}
+          onClose={clear}
+          onCopy={() => void copy(chosen)}
+          onForward={() => setForwarding(chosen.map((m) => m.id))}
+          onDelete={() => setDeleting(chosen)}
+        />
+      ) : (
+        <ChatHeader peer={peer} name={name} typing={typing} />
+      )}
 
       <KeyboardAvoidingView
         style={{ flex: 1, paddingBottom: keyboardInset }}
@@ -128,23 +289,74 @@ export default function ChatScreen() {
       >
         <WallpaperView wallpaper={wallpaper} />
         <WallBanner peer={peer} name={name} />
-        <FlatList
-          ref={listRef}
-          inverted
-          data={rows}
-          keyExtractor={(r) => r.id}
-          contentContainerStyle={{ padding: spacing.md, gap: 6 }}
-          ListFooterComponent={<Text style={styles.e2e}>🔒 الرسائل مشفّرة أثناء النقل والتخزين، وتوصل لكل أجهزتك.</Text>}
-          renderItem={({ item }) =>
-            item.kind === 'day' ? (
-              <View style={styles.dayWrap}>
-                <Text style={styles.day}>{item.label}</Text>
-              </View>
-            ) : (
-              <MessageBubble m={item} onLongPress={(m) => !m.deleted && setActionsFor(m)} />
-            )
-          }
-        />
+        <View style={{ flex: 1 }} {...sel.handlers}>
+          <FlatList
+            ref={listRef}
+            inverted
+            data={rows}
+            extraData={[sel.picked, jumped]}
+            keyExtractor={(r) => r.id}
+            scrollEnabled={!sel.dragging}
+            contentContainerStyle={{ padding: spacing.md, gap: 6 }}
+            onScrollToIndexFailed={(i) => {
+              // Not drawn yet: go near it, then to it.
+              listRef.current?.scrollToOffset({ offset: i.averageItemLength * i.index, animated: true });
+              setTimeout(
+                () => listRef.current?.scrollToIndex({ index: i.index, animated: true, viewPosition: 0.5 }),
+                300,
+              );
+            }}
+            ListFooterComponent={
+              <Text style={styles.e2e}>🔒 الرسائل مشفّرة أثناء النقل والتخزين، وتوصل لكل أجهزتك.</Text>
+            }
+            renderItem={({ item }) => {
+              if (item.kind === 'day')
+                return (
+                  <View style={styles.dayWrap}>
+                    <Text style={styles.day}>{item.label}</Text>
+                  </View>
+                );
+              const bubble = (
+                <MessageBubble
+                  m={item}
+                  highlight={jumped === item.id}
+                  onPress={(m) => !m.deleted && setMenuFor(m)}
+                  onLongPress={(m) => !m.deleted && sel.hold(m.id)}
+                  onReplyPress={jumpTo}
+                />
+              );
+              if (item.kind === 'system' || item.deleted) return bubble;
+              const on = sel.picked.has(item.id);
+              return (
+                <View
+                  ref={sel.rowRef(item.id)}
+                  collapsable={false}
+                  style={[styles.row, on && styles.rowOn]}
+                  testID={`msg-${item.id}`}
+                >
+                  {selecting ? (
+                    <Ionicons
+                      name={on ? 'checkmark-circle' : 'ellipse-outline'}
+                      size={24}
+                      color={on ? colors.primaryLight : colors.textMuted}
+                    />
+                  ) : null}
+                  <View style={{ flex: 1 }}>{bubble}</View>
+                  {selecting ? (
+                    <Pressable
+                      style={StyleSheet.absoluteFill}
+                      onPress={() => sel.toggle(item.id)}
+                      onLongPress={() => sel.hold(item.id)}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: on }}
+                      accessibilityLabel="تحديد الرسالة"
+                    />
+                  ) : null}
+                </View>
+              );
+            }}
+          />
+        </View>
 
         {engine?.elsewhere ? (
           <ElsewhereBanner />
@@ -153,29 +365,48 @@ export default function ChatScreen() {
             <Text style={styles.goneText}>الحساب محذوف</Text>
           </View>
         ) : (
-          <Composer
-            onText={(t) => {
-              void engine?.sendText(peer, t);
-              toBottom();
-            }}
-            onTyping={() => engine?.typing(peer)}
-            onAttach={() => setAttachOpen(true)}
-            onVoice={(p, once) => void send(p, once)}
-            onVideoNote={() => router.push(`/record/${peer}`)}
-            onCamera={Platform.OS === 'web' ? undefined : () => router.push(`/camera/${peer}`)}
-          />
+          <>
+            {editing ? (
+              <ComposerStrip icon="pencil" title="تعديل الرسالة" text={editing.text} onClose={() => setEditing(null)} />
+            ) : answer ? (
+              <ComposerStrip
+                icon="arrow-undo"
+                title={`رد على ${answer.sender === engine?.userId ? 'نفسك' : name}`}
+                text={replyLine(answer)}
+                onClose={() => setAnswer(null)}
+              />
+            ) : null}
+            <Composer
+              editing={editing}
+              onText={(t) => void onText(t)}
+              onTyping={() => !engine?.isSaved(peer) && engine?.typing(peer)}
+              onAttach={() => setSheet('attach')}
+              onVoice={(p, once) => void send(p, once)}
+              onVideoNote={() => router.push(`/record/${peer}`)}
+              onCamera={Platform.OS === 'web' ? undefined : () => router.push(`/camera/${peer}`)}
+              onSticker={sendSticker}
+              onMySticker={(s) => void sendMine(s)}
+            />
+          </>
         )}
       </KeyboardAvoidingView>
 
-      <Sheet
-        visible={attachOpen}
-        options={[
-          { key: 'media', label: 'صورة أو فيديو', icon: 'images' },
-          { key: 'file', label: 'ملف', icon: 'document-attach', hint: `حتى ${MAX_FILE_TEXT}` },
-        ]}
-        onPick={pick}
-        onClose={() => setAttachOpen(false)}
+      <AttachStrip visible={sheet === 'attach'} onPick={(k) => void attach(k)} onClose={() => setSheet('none')} />
+      <ListMaker
+        visible={sheet === 'list'}
+        onClose={() => setSheet('none')}
+        onSend={(title, items) => {
+          const shown = { title, items: items.map((text, i) => ({ id: String(i + 1), text, done: false })) };
+          engine?.sendKind(
+            peer,
+            { list: { title, items } },
+            { kind: 'list', text: `☑️ ${title}`, body: { list: shown } },
+            takeAnswer(),
+          );
+          toBottom();
+        }}
       />
+      <QuickSheet visible={sheet === 'quick'} onClose={() => setSheet('none')} onSend={(t) => void onText(t)} />
       <Sheet
         visible={!!pending}
         title={pending?.info.kind === 'voice' ? 'إرسال الرسالة الصوتية' : 'إرسال'}
@@ -191,17 +422,37 @@ export default function ChatScreen() {
         onClose={() => setPending(null)}
       />
       <Sheet
-        visible={!!actionsFor}
-        options={actionsFor ? actionOptions(actionsFor) : []}
-        onPick={(k) => actionsFor && void act(k, actionsFor)}
-        onClose={() => setActionsFor(null)}
+        visible={!!menuFor}
+        options={menuFor ? menuOptions(menuFor) : []}
+        onPick={(k) => menuFor && act(k, menuFor)}
+        onClose={() => setMenuFor(null)}
+      />
+      <DeleteMessages
+        messages={deleting}
+        name={name}
+        onClose={() => setDeleting(null)}
+        onDelete={(both) => deleting && void remove(deleting, both)}
+      />
+      <ForwardSheet
+        visible={sheet === 'contact'}
+        title="إرسال جهة اتصال"
+        action="إرسال"
+        extra={
+          KayfPlace
+            ? { label: 'من جهات اتصال الجوال', icon: 'call', onPress: () => void sendPhoneContact() }
+            : undefined
+        }
+        onClose={() => setSheet('none')}
+        onSend={async (ids) => sendContacts(ids)}
       />
       <ForwardSheet
         visible={!!forwarding}
+        saved
         onClose={() => setForwarding(null)}
         onSend={async (ids) => {
           if (!forwarding) return;
-          const sent = await engine?.forward(peer, forwarding.id, ids);
+          const sent = await engine?.forward(peer, forwarding, ids);
+          clear();
           if (!sent) notice('تعذّر التحويل', 'حاول مرة ثانية');
         }}
       />
@@ -218,6 +469,8 @@ const styles = StyleSheet.create({
   },
   goneText: { color: colors.textMuted, fontSize: 15 },
   safe: { flex: 1, backgroundColor: colors.background },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: radius.sm },
+  rowOn: { backgroundColor: 'rgba(124,77,255,0.22)' },
   e2e: {
     color: colors.textMuted,
     fontSize: 12,

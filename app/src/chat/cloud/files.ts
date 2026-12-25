@@ -48,7 +48,7 @@ export class CloudFiles {
 
   auto(m: CloudMessage) {
     const f = m.file;
-    if (!f || m.viewed || f.once || f.kind === 'file' || f.size > AUTO_DOWNLOAD_BYTES) return;
+    if (!f || m.viewed || f.once || f.kind === 'file' || f.kind === 'audio' || f.size > AUTO_DOWNLOAD_BYTES) return;
     if (this.local.has(f.id)) return;
     void this.fetch(f.id, f.mime);
   }

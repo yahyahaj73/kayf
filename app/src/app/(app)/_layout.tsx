@@ -47,6 +47,11 @@ export default function AppLayout() {
           <Stack.Screen name="friends" options={{ title: 'الأصدقاء' }} />
           <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
           <Stack.Screen name="archive" options={{ title: 'الأرشيف' }} />
+          <Stack.Screen name="locked" options={{ title: 'المحادثات المقفلة' }} />
+          <Stack.Screen name="unlock" options={{ headerShown: false }} />
+          <Stack.Screen name="lock-settings" options={{ title: 'قفل المحادثات' }} />
+          <Stack.Screen name="place" options={{ title: 'إرسال الموقع' }} />
+          <Stack.Screen name="map/[peer]/[id]" options={{ title: 'الموقع' }} />
           <Stack.Screen name="search" options={{ title: 'إضافة صديق' }} />
           <Stack.Screen name="sessions" options={{ title: 'الأجهزة' }} />
           <Stack.Screen name="privacy" options={{ title: 'آخر ظهور ومتصل الآن' }} />

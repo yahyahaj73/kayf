@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 import * as Application from 'expo-application';
 import { API_URL } from '@/config';
-import { appVersionName, deviceNameHeader, platformName } from '@/lib/device-info';
+import { appVersionName, deviceId, deviceNameHeader, platformName } from '@/lib/device-info';
 import { openSlot, otherSlot, refreshKey, userKey } from '@/accounts/slots';
 import * as storage from '@/security/secure-storage';
 
@@ -153,6 +153,7 @@ export function refreshSession(): Promise<Session | null> {
           'X-Platform': platformName,
           'X-App-Version-Name': appVersionName,
           'X-Device-Name': deviceNameHeader,
+          ...(deviceId ? { 'X-Device-Id': deviceId } : {}),
         },
         body: JSON.stringify({ refreshToken }),
       });
@@ -199,6 +200,7 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
     headers['X-Platform'] = platformName;
     headers['X-App-Version-Name'] = appVersionName;
     headers['X-Device-Name'] = deviceNameHeader;
+    if (deviceId) headers['X-Device-Id'] = deviceId;
     if (chatDevice && path.startsWith('/api/chat/')) headers['X-Chat-Device'] = chatDevice;
     if (auth && accessToken) headers.Authorization = `Bearer ${accessToken}`;
     return rawRequest(path, {

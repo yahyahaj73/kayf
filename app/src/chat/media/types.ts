@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 import type { MediaExtras } from '@/api/endpoints';
 
 /** An attachment as it travels inside the encrypted message (the key never reaches the server). */
-export type MediaKind = 'image' | 'video' | 'file' | 'voice' | 'videonote';
+export type MediaKind = 'image' | 'video' | 'file' | 'voice' | 'videonote' | 'audio' | 'sticker';
 
 export interface FileInfo extends MediaExtras {
   kind: MediaKind;

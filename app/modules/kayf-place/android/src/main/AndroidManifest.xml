@@ -1,0 +1,20 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- «الموقع»: asked when the person taps it. Never «all the time»
+       (ACCESS_BACKGROUND_LOCATION): «موقع مباشر» goes on in a service that is
+       started from the app and shows its own notification. -->
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+  <!-- Phones without GPS can still install the app. -->
+  <uses-feature android:name="android.hardware.location" android:required="false" />
+  <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+  <uses-feature android:name="android.hardware.location.network" android:required="false" />
+
+  <application>
+    <service
+        android:name="expo.modules.kayfplace.LiveService"
+        android:exported="false"
+        android:foregroundServiceType="location" />
+  </application>
+</manifest>

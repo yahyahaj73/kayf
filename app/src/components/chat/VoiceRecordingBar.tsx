@@ -107,7 +107,8 @@ const styles = StyleSheet.create({
   pill: {
     position: 'absolute',
     bottom: 64,
-    left: spacing.sm + 2,
+    // Over the round button (the right side).
+    start: spacing.sm + 2,
     width: 42,
     paddingVertical: spacing.sm,
     borderRadius: 21,

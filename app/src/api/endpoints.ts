@@ -1,5 +1,6 @@
 import { deviceName } from '@/lib/device-info';
 import { Platform } from 'react-native';
+import type { KindInput, Kinds, ReplyPreview, StickerPack } from '@/chat/kinds';
 import { api, PhotoVisibility, Session, SelfUser } from './client';
 
 export interface PublicUser {
@@ -50,6 +51,9 @@ export const accountApi = {
     api<{ user: SelfUser }>('/api/account/profile', { method: 'PUT', body }),
   usernameStatus: (u: string) =>
     api<{ status: UsernameStatus }>(`/api/account/username-status?u=${encodeURIComponent(u)}`),
+  /** «نسيت الرمز؟» of the chat lock. */
+  checkPassword: (password: string) =>
+    api<{ right: boolean }>('/api/account/check-password', { method: 'POST', body: { password } }),
   changeUsername: (username: string) =>
     api<{ user: SelfUser }>('/api/account/username', { method: 'PUT', body: { username } }),
 };
@@ -73,6 +77,16 @@ export interface AdminUser {
   createdAt: string;
   approvedAt: string | null;
   locked: boolean;
+  /** Reference numbers, one per phone (the last used first). */
+  devices?: AdminDevice[];
+}
+
+export interface AdminDevice {
+  ref: number;
+  name: string | null;
+  platform: string | null;
+  firstAt: string;
+  lastAt: string;
 }
 
 export const authApi = {
@@ -121,6 +135,11 @@ export const socialApi = {
 export const adminApi = {
   stats: () => api<{ pending: number; active: number; suspended: number }>('/api/admin/stats'),
   users: (status?: MemberStatus) => api<{ users: AdminUser[] }>(`/api/admin/users${status ? `?status=${status}` : ''}`),
+  /** Whose reference number this is (deleted accounts too). */
+  findRef: (ref: number) =>
+    api<{ found: (AdminDevice & { userId: string; username: string; deleted: boolean }) | null }>(
+      `/api/admin/refs/${ref}`,
+    ),
   approve: (id: string) => api<{ user: AdminUser }>(`/api/admin/users/${id}/approve`, { method: 'POST' }),
   reject: (id: string) => api<{ user: AdminUser }>(`/api/admin/users/${id}/reject`, { method: 'POST' }),
   suspend: (id: string) => api<{ user: AdminUser }>(`/api/admin/users/${id}/suspend`, { method: 'POST' }),
@@ -407,7 +426,7 @@ export const presenceApi = {
 
 export interface CloudFileRef extends MediaExtras {
   id: string;
-  kind: 'image' | 'video' | 'voice' | 'videonote' | 'file';
+  kind: 'image' | 'video' | 'voice' | 'videonote' | 'audio' | 'sticker' | 'file';
   name: string;
   mime: string;
   size: number;
@@ -418,11 +437,11 @@ export interface CloudFileRef extends MediaExtras {
   gallery?: boolean;
 }
 
-export interface CloudMessage {
+export interface CloudMessage extends Kinds {
   id: string;
   clientId: string;
   sender: string;
-  kind: 'text' | 'file' | 'call' | 'system';
+  kind: 'text' | 'file' | 'call' | 'system' | 'contact' | 'place' | 'list' | 'sticker';
   at: number;
   expiresAt: number | null;
   text?: string;
@@ -432,6 +451,10 @@ export interface CloudMessage {
   call?: { video: boolean; outcome: 'done' | 'missed' | 'rejected' | 'busy' | 'cancelled' | 'failed'; dur?: number };
   system?: string;
   viewed?: boolean;
+  replyTo?: string;
+  reply?: ReplyPreview;
+  /** «معدّلة»: when. */
+  editedAt?: number;
 }
 
 export interface CloudChat {
@@ -441,6 +464,8 @@ export interface CloudChat {
   markedUnread: boolean;
   pinnedAt: number | null;
   archived: boolean;
+  /** «قفل المحادثة». */
+  locked?: boolean;
   muted: boolean;
   peerReadAt: number;
 }
@@ -511,11 +536,20 @@ export const cloudApi = {
   },
   send: (
     peer: string,
-    body: { clientId: string; text?: string; file?: CloudFileRef; storyReply?: boolean; forwardOf?: string },
-  ) => api<{ message: CloudMessage }>(`/api/c/chats/${enc(peer)}/messages`, { method: 'POST', body }),
+    body: {
+      clientId: string;
+      text?: string;
+      file?: CloudFileRef;
+      storyReply?: boolean;
+      forwardOf?: string;
+      replyTo?: string;
+    } & KindInput,
+  ) =>
+    /** `liveToken`: what this phone's service moves a «موقع مباشر» with. */
+    api<{ message: CloudMessage; liveToken?: string }>(`/api/c/chats/${enc(peer)}/messages`, { method: 'POST', body }),
   read: (peer: string, upTo?: number) =>
     api<{ ok: true }>(`/api/c/chats/${enc(peer)}/read`, { method: 'POST', body: upTo ? { upTo } : {} }),
-  state: (peer: string, s: { pinned?: boolean; archived?: boolean; unread?: boolean }) =>
+  state: (peer: string, s: { pinned?: boolean; archived?: boolean; unread?: boolean; locked?: boolean }) =>
     api<{ ok: true }>(`/api/c/chats/${enc(peer)}/state`, { method: 'PUT', body: s }),
   deleteChat: (peer: string, both: boolean) =>
     api<{ ok: true }>(`/api/c/chats/${enc(peer)}?both=${both ? 1 : 0}`, { method: 'DELETE' }),
@@ -526,6 +560,14 @@ export const cloudApi = {
     api<{ ok: true }>(`/api/c/chats/${enc(peer)}/capture`, { method: 'POST', body: { what, story } }),
   deleteMessage: (id: string, all: boolean) =>
     api<{ ok: true }>(`/api/c/messages/${enc(id)}?all=${all ? 1 : 0}`, { method: 'DELETE' }),
+  editMessage: (id: string, text: string) =>
+    api<{ message: CloudMessage }>(`/api/c/messages/${enc(id)}`, { method: 'PUT', body: { text } }),
+  changeList: (id: string, change: { item: string; done: boolean } | { add: string }) =>
+    api<{ ok: true }>(`/api/c/messages/${enc(id)}/list`, { method: 'POST', body: change }),
+  stopLive: (id: string) => api<{ ok: true }>(`/api/c/messages/${enc(id)}/live/stop`, { method: 'POST' }),
+  quickReplies: () => api<{ replies: string[] }>('/api/c/quick-replies'),
+  saveQuickReplies: (replies: string[]) =>
+    api<{ replies: string[] }>('/api/c/quick-replies', { method: 'PUT', body: { replies } }),
   viewed: (id: string) => api<{ ok: true }>(`/api/c/messages/${enc(id)}/viewed`, { method: 'POST' }),
   stories: () => api<{ stories: CloudStory[] }>('/api/c/stories'),
   postStory: (body: Record<string, unknown>) =>
@@ -554,6 +596,15 @@ export const cloudApi = {
     api<{ calls: { callId: string; from: string; video: boolean; sdp: string; at: number }[] }>('/api/calls/pending'),
   logCall: (body: { peer: string; callId: string; video: boolean; outcome: string; dur?: number }) =>
     api<{ message: CloudMessage }>('/api/calls/log', { method: 'POST', body }),
+};
+
+export const stickersApi = {
+  mine: () => api<{ packs: StickerPack[]; canImport: boolean }>('/api/stickers'),
+  pack: (name: string) => api<{ pack: StickerPack; mine: boolean }>(`/api/stickers/packs/${enc(name)}`),
+  /** A `t.me/addstickers/…` link. */
+  import: (link: string) => api<{ pack: StickerPack }>('/api/stickers/import', { method: 'POST', body: { link } }),
+  add: (name: string) => api<{ ok: true }>(`/api/stickers/packs/${enc(name)}`, { method: 'PUT' }),
+  remove: (name: string) => api<{ ok: true }>(`/api/stickers/packs/${enc(name)}`, { method: 'DELETE' }),
 };
 
 // ---------- «الخصوصية والأمان» ----------

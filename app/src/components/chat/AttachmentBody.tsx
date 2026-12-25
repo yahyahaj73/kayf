@@ -38,9 +38,15 @@ export function AttachmentBody({ m, onLongPress }: { m: ChatMessage; onLongPress
 
   // View once: a closed envelope until opened.
   if (f.once) {
-    const label = { image: 'صورة', video: 'فيديو', voice: 'رسالة صوتية', videonote: 'رسالة فيديو', file: 'ملف' }[
-      f.kind
-    ];
+    const label = {
+      image: 'صورة',
+      video: 'فيديو',
+      voice: 'رسالة صوتية',
+      videonote: 'رسالة فيديو',
+      audio: 'موسيقى',
+      sticker: 'ملصق',
+      file: 'ملف',
+    }[f.kind];
     return (
       <Pressable
         onLongPress={onLongPress}
@@ -60,6 +66,7 @@ export function AttachmentBody({ m, onLongPress }: { m: ChatMessage; onLongPress
   }
 
   if (f.kind === 'voice') return <VoicePlayer m={m} />;
+  if (f.kind === 'audio') return <VoicePlayer m={m} title={f.name.replace(/\.[a-z0-9]{2,4}$/i, '')} />;
 
   if (f.kind === 'image' || f.kind === 'video' || f.kind === 'videonote') {
     const ratio = f.width && f.height ? f.width / f.height : 1;

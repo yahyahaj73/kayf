@@ -3,7 +3,7 @@ import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'r
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useMessages, useStoryPosts } from '@/chat/ChatProvider';
+import { useChatLocked, useMessages, useStoryPosts } from '@/chat/ChatProvider';
 import { ChatMessage, StoryRef } from '@/chat/engine';
 import { useMediaUri } from '@/chat/media/useMediaUri';
 import { AttachmentBody } from '@/components/chat/AttachmentBody';
@@ -26,6 +26,13 @@ const URL_RE = /\bhttps?:\/\/[^\s<>"']+/gi;
  * are left out. «المنشورات» shows their stories once stories ship.
  */
 export function ProfileTabs({ peer }: { peer: string }) {
+  const locked = useChatLocked(peer);
+  // What is in a locked chat doesn't show here either.
+  if (locked) return <Empty icon="lock-closed-outline" text="المحادثة مقفلة" />;
+  return <Tabs peer={peer} />;
+}
+
+function Tabs({ peer }: { peer: string }) {
   const { messages } = useMessages(peer);
   const posts = useStoryPosts(peer);
   const [picked, setPicked] = useState<Tab | null>(null);
@@ -42,7 +49,7 @@ export function ProfileTabs({ peer }: { peer: string }) {
     }
     return {
       media: live.filter((m) => m.file && (m.file.kind === 'image' || m.file.kind === 'video')),
-      files: live.filter((m) => m.file?.kind === 'file'),
+      files: live.filter((m) => m.file?.kind === 'file' || m.file?.kind === 'audio'),
       voice: live.filter((m) => m.file?.kind === 'voice'),
       links,
     };

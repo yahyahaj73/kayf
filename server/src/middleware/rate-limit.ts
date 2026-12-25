@@ -29,6 +29,16 @@ export const searchLimiter = rateLimit({
   message: tooMany,
 });
 
+/** Checking my own password while signed in: 10 per 15 minutes per user. */
+export const passwordCheckLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 10,
+  keyGenerator: byUser,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: tooMany,
+});
+
 /** Friend requests: 20 per hour per user. */
 export const friendRequestLimiter = rateLimit({
   windowMs: 60 * 60_000,

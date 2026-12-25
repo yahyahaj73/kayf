@@ -4,6 +4,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { AboutRow } from '@/accounts/HiddenAccounts';
 import { adminApi } from '@/api/endpoints';
 import { useAuth } from '@/auth/AuthProvider';
+import { SAVED_NAME } from '@/chat/kinds';
 import { Avatar } from '@/components/Avatar';
 import { Button } from '@/components/Button';
 import { ListRow, Section } from '@/components/ListRow';
@@ -59,6 +60,15 @@ export default function SettingsScreen() {
             subtitle="الاسم، النبذة، اسم المستخدم"
             icon="person-circle"
             onPress={() => router.push('/account')}
+          />
+        </Section>
+
+        <Section>
+          <ListRow
+            title={SAVED_NAME}
+            subtitle="محادثة لك وحدك"
+            icon="bookmark"
+            onPress={() => router.push(`/chat/${user.id}`)}
           />
         </Section>
 

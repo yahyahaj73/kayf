@@ -1,9 +1,11 @@
 import { useCallback, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { AdminUser, MemberStatus, adminApi } from '@/api/endpoints';
 import { useAuth } from '@/auth/AuthProvider';
 import { Avatar } from '@/components/Avatar';
+import { DeviceRefs } from '@/components/admin/DeviceRefs';
 import { TempPasswordSheet } from '@/components/admin/TempPasswordSheet';
 import { CallsUsage } from '@/components/admin/CallsUsage';
 import { ServerBackup } from '@/components/admin/ServerBackup';
@@ -38,6 +40,7 @@ export default function AdminScreen() {
   const [filter, setFilter] = useState<Filter>('active');
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(false);
+  const [q, setQ] = useState('');
   const [tempFor, setTempFor] = useState<AdminUser | null>(null);
   const [twoStepFor, setTwoStepFor] = useState<AdminUser | null>(null);
 
@@ -67,6 +70,28 @@ export default function AdminScreen() {
     } catch {
       notice('تعذر تنفيذ الإجراء');
     }
+  }
+
+  // Name, username, or a reference number (with or without the space).
+  const term = q.trim().toLowerCase().replace(/^@/, '');
+  const digits = term.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/\s/g, '');
+  const shown = !term
+    ? users
+    : users.filter(
+        (u) =>
+          u.displayName.toLowerCase().includes(term) ||
+          u.username.toLowerCase().includes(term) ||
+          (/^\d{3,}$/.test(digits) && u.devices?.some((d) => String(d.ref).startsWith(digits))),
+      );
+
+  /** A whole number that isn't in this list: a suspended or deleted account. */
+  async function findRef() {
+    if (!/^\d{8}$/.test(digits) || shown.length) return;
+    const { found } = await adminApi.findRef(Number(digits)).catch(() => ({ found: null }));
+    notice(
+      found ? `@${found.username}` : 'ما لقينا هذا الآيدي',
+      found ? (found.deleted ? 'الحساب محذوف' : 'الحساب في قائمة ثانية (الموقوفون)') : undefined,
+    );
   }
 
   async function memberActions(user: AdminUser) {
@@ -119,8 +144,22 @@ export default function AdminScreen() {
         ))}
       </View>
 
+      <View style={styles.search}>
+        <Ionicons name="search" size={18} color={colors.textMuted} />
+        <TextInput
+          value={q}
+          onChangeText={setQ}
+          onSubmitEditing={findRef}
+          placeholder="بحث بالاسم أو اليوزر أو الآيدي"
+          placeholderTextColor={colors.textFaint}
+          style={styles.searchInput}
+          autoCapitalize="none"
+          returnKeyType="search"
+        />
+      </View>
+
       <FlatList
-        data={users}
+        data={shown}
         keyExtractor={(u) => u.id}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={colors.primaryLight} />}
         contentContainerStyle={{ flexGrow: 1, gap: spacing.sm }}
@@ -138,6 +177,7 @@ export default function AdminScreen() {
                 </Text>
               </View>
             </View>
+            <DeviceRefs devices={item.devices ?? []} />
             {item.status === 'pending' ? (
               <View style={styles.actions}>
                 <Button
@@ -177,6 +217,16 @@ const styles = StyleSheet.create({
   tabActive: { backgroundColor: colors.primary },
   tabText: { color: colors.textMuted, fontSize: 15, fontWeight: '600' },
   tabTextActive: { color: colors.text },
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.md,
+  },
+  searchInput: { flex: 1, color: colors.text, fontSize: 15, height: 44, textAlign: 'right' },
   card: { backgroundColor: colors.surface, borderRadius: radius.md, padding: spacing.md, gap: spacing.md },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   name: { color: colors.text, fontSize: 16, fontWeight: '600' },

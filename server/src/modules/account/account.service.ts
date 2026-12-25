@@ -38,6 +38,11 @@ export async function usernameStatus(userId: string, username: string) {
   return row.id === userId ? ("mine" as const) : ("taken" as const);
 }
 
+/** «نسيت رمز المحادثات؟»: proves it is the account's owner. */
+export async function isMyPassword(userId: string, password: string) {
+  return verifyPassword((await me(userId)).password_hash, password);
+}
+
 export async function changeUsername(userId: string, username: string) {
   // The username is also what the user signs in with from now on.
   try {

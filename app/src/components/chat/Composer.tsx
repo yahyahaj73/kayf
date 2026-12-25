@@ -1,8 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  Keyboard,
+  PanResponder,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  TextInputInstance,
+  View,
+} from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Cut, useVoiceRecorder } from '@/chat/media/useVoiceRecorder';
 import { Picked } from '@/chat/media/types';
+import type { Sticker } from '@/chat/kinds';
+import type { SavedSticker } from '@/sounds/store';
+import { StickerPanel } from '@/stickers/StickerPanel';
 import { colors, radius, spacing } from '@/theme';
 import { HoldBar, LockedPanel, LockPill } from './VoiceRecordingBar';
 
@@ -14,7 +27,7 @@ const CANCEL_DX = 120;
 const LOCK_DY = -90;
 
 /**
- * The input bar, like WhatsApp: text, 📎, 📷 and one round button — send when
+ * The input bar: one round button on the right, the text with 🙂, 📎, 📷 — send when
  * there is text; otherwise tap to switch 🎤 / 📹 and hold to record.
  * Voice: release = send · slide sideways = cancel · slide up = lock (hands-free,
  * with pause, delete and the view-once «1»). Under 1 s is not sent.
@@ -26,6 +39,9 @@ export function Composer({
   onVoice,
   onVideoNote,
   onCamera,
+  onSticker,
+  onMySticker,
+  editing,
 }: {
   onText: (text: string) => void;
   onTyping: () => void;
@@ -35,8 +51,29 @@ export function Composer({
   onVideoNote: () => void;
   /** 📷 the in-app camera (Android; hidden on the web). */
   onCamera?: () => void;
+  onSticker: (s: Sticker) => void;
+  onMySticker: (s: SavedSticker) => void;
+  /** «تعديل»: the words being changed (the button saves instead of sending). */
+  editing?: { id: string; text: string } | null;
 }) {
   const [text, setText] = useState('');
+  const [stickers, setStickers] = useState(false);
+  const input = useRef<TextInputInstance>(null);
+  // What was being written before «تعديل» comes back after it.
+  const kept = useRef('');
+  const editId = editing?.id ?? null;
+  useEffect(() => {
+    if (!editId) return;
+    kept.current = '';
+    setText((t) => {
+      kept.current = t;
+      return editing!.text;
+    });
+    setStickers(false);
+    input.current?.focus();
+    return () => setText(kept.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editId]);
   const [mode, setMode] = useState<Mode>('voice');
   const voice = useVoiceRecorder();
   const [phase, setPhaseRaw] = useState<Phase>('none');
@@ -66,7 +103,7 @@ export function Composer({
 
   function send() {
     onText(text);
-    setText('');
+    if (!editId) setText('');
   }
 
   // The gesture handlers are made once; they call the latest versions through this ref.
@@ -160,35 +197,13 @@ export function Composer({
 
   return (
     <View style={styles.bar}>
-      {holding ? (
-        <HoldBar durationMs={voice.durationMs} slide={drag.dx} />
-      ) : (
-        <>
-          <TextInput
-            value={text}
-            onChangeText={(t) => {
-              setText(t);
-              if (t) onTyping();
-            }}
-            placeholder="رسالة"
-            placeholderTextColor={colors.textFaint}
-            style={styles.input}
-            multiline
-            maxLength={4000}
-          />
-          <Pressable onPress={onAttach} hitSlop={8} style={styles.icon} accessibilityLabel="إرفاق">
-            <Ionicons name="attach" size={26} color={colors.textMuted} style={{ transform: [{ rotate: '45deg' }] }} />
-          </Pressable>
-          {onCamera && !hasText && (
-            <Pressable onPress={onCamera} hitSlop={8} style={styles.icon} accessibilityLabel="الكاميرا">
-              <Ionicons name="camera-outline" size={25} color={colors.textMuted} />
-            </Pressable>
-          )}
-        </>
-      )}
       {hasText ? (
-        <Pressable onPress={send} style={styles.round} accessibilityLabel="إرسال">
-          <Ionicons name="send" size={22} color="#fff" style={{ transform: [{ scaleX: -1 }] }} />
+        <Pressable onPress={send} style={styles.round} accessibilityLabel={editId ? 'حفظ التعديل' : 'إرسال'}>
+          {editId ? (
+            <Ionicons name="checkmark" size={26} color="#fff" />
+          ) : (
+            <Ionicons name="send" size={22} color="#fff" style={{ transform: [{ scaleX: -1 }] }} />
+          )}
         </Pressable>
       ) : (
         <View
@@ -201,7 +216,55 @@ export function Composer({
           <Ionicons name={mode === 'voice' ? 'mic' : 'videocam'} size={holding ? 28 : 22} color="#fff" />
         </View>
       )}
+      {holding ? (
+        <HoldBar durationMs={voice.durationMs} slide={drag.dx} />
+      ) : (
+        <>
+          <View style={styles.field}>
+            <TextInput
+              ref={input}
+              onFocus={() => setStickers(false)}
+              value={text}
+              onChangeText={(t) => {
+                setText(t);
+                if (t) onTyping();
+              }}
+              placeholder="رسالة"
+              placeholderTextColor={colors.textFaint}
+              style={styles.input}
+              multiline
+              maxLength={4000}
+            />
+            {editId ? null : (
+              <Pressable
+                onPress={() => {
+                  if (!stickers) Keyboard.dismiss();
+                  else input.current?.focus();
+                  setStickers(!stickers);
+                }}
+                hitSlop={8}
+                style={styles.smile}
+                accessibilityRole="button"
+                accessibilityLabel={stickers ? 'لوحة المفاتيح' : 'ملصقات'}
+              >
+                <Ionicons name={stickers ? 'keypad-outline' : 'happy-outline'} size={24} color={colors.textMuted} />
+              </Pressable>
+            )}
+          </View>
+          {editId ? null : (
+            <Pressable onPress={onAttach} hitSlop={8} style={styles.icon} accessibilityLabel="إرفاق">
+              <Ionicons name="attach" size={26} color={colors.textMuted} style={{ transform: [{ rotate: '45deg' }] }} />
+            </Pressable>
+          )}
+          {onCamera && !hasText && !editId && (
+            <Pressable onPress={onCamera} hitSlop={8} style={styles.icon} accessibilityLabel="الكاميرا">
+              <Ionicons name="camera-outline" size={25} color={colors.textMuted} />
+            </Pressable>
+          )}
+        </>
+      )}
       {holding && <LockPill lift={drag.dy} />}
+      {stickers && !holding ? <StickerPanel onPick={onSticker} onMine={onMySticker} /> : null}
       {hint ? <Text style={styles.hint}>{hint}</Text> : null}
       {voice.denied && (
         <Text style={styles.denied}>
@@ -224,15 +287,21 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
     flexWrap: 'wrap',
   },
+  field: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+  },
+  smile: { height: 46, justifyContent: 'center', paddingHorizontal: 10 },
   input: {
     flex: 1,
     minHeight: 46,
     maxHeight: 140,
     color: colors.text,
     fontSize: 16,
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.md,
+    paddingStart: spacing.md,
     paddingVertical: 11,
     textAlign: 'right',
   },

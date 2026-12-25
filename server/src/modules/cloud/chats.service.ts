@@ -673,7 +673,7 @@ export async function listChats(me: string) {
             (mu.user_id IS NOT NULL AND (mu.until IS NULL OR mu.until > now())) AS muted
        FROM chat_state s
        LEFT JOIN chat_mutes mu ON mu.user_id = $1 AND mu.friend_id = s.peer_id
-      WHERE s.user_id = $1 AND s.kept AND s.cleared_at IS NOT NULL AND s.peer_id <> ALL($2::uuid[])`,
+      WHERE s.user_id = $1 AND (s.kept OR s.locked) AND s.cleared_at IS NOT NULL AND s.peer_id <> ALL($2::uuid[])`,
     [me, rows.map((r) => r.peer)],
   );
   const kept = empty.map((r) => ({
@@ -834,7 +834,7 @@ export async function deleteChat(me: string, peer: string, both: boolean) {
   await upsertState(
     me,
     peer,
-    "cleared_at = now(), pinned_at = NULL, archived = false, marked_unread = false, kept = false",
+    "cleared_at = now(), pinned_at = NULL, archived = false, marked_unread = false, kept = false, locked = false",
     [],
   );
   // My own chat has no other side: deleting it deletes the messages.

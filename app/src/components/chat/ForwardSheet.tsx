@@ -1,26 +1,37 @@
-import { useEffect, useState } from 'react';
+import { ComponentProps, useEffect, useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Friend, socialApi } from '@/api/endpoints';
+import { useChatEngine } from '@/chat/ChatProvider';
+import { SAVED_NAME } from '@/chat/kinds';
 import { Avatar } from '@/components/Avatar';
+import { SavedAvatar } from '@/components/SavedAvatar';
 import { Button } from '@/components/Button';
 import { alignRight, colors, radius, spacing } from '@/theme';
 
 /**
  * «تحويل»: pick one or more friends. The message is sent to each of them as a
- * new end-to-end encrypted message marked «مُحوَّلة».
+ * new message marked «مُحوَّلة». `saved`: «الرسائل المحفوظة» comes first.
  */
 export function ForwardSheet({
   visible,
   onSend,
   onClose,
   title = 'تحويل إلى',
+  action = 'إرسال',
+  saved,
+  extra,
 }: {
   visible: boolean;
   title?: string;
+  action?: string;
+  saved?: boolean;
+  /** Another choice over the friends. */
+  extra?: { label: string; icon: ComponentProps<typeof Ionicons>['name']; onPress: () => void };
   onSend: (friendIds: string[]) => Promise<void>;
   onClose: () => void;
 }) {
+  const me = useChatEngine()?.userId;
   const [friends, setFriends] = useState<Friend[] | null>(null);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [sending, setSending] = useState(false);
@@ -57,7 +68,38 @@ export function ForwardSheet({
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="إغلاق" />
       <View style={styles.sheet}>
         <Text style={styles.title}>{title}</Text>
+        {extra ? (
+          <Pressable
+            style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfaceRaised }]}
+            onPress={extra.onPress}
+            accessibilityRole="button"
+          >
+            <View style={styles.extra}>
+              <Ionicons name={extra.icon} size={20} color="#fff" />
+            </View>
+            <Text style={styles.name}>{extra.label}</Text>
+          </Pressable>
+        ) : null}
         <FlatList
+          ListHeaderComponent={
+            saved && me ? (
+              <Pressable
+                style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfaceRaised }]}
+                onPress={() => toggle(me)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: chosen.has(me) }}
+                accessibilityLabel={SAVED_NAME}
+              >
+                <SavedAvatar size={40} />
+                <Text style={styles.name}>{SAVED_NAME}</Text>
+                <Ionicons
+                  name={chosen.has(me) ? 'checkmark-circle' : 'ellipse-outline'}
+                  size={26}
+                  color={chosen.has(me) ? colors.primaryLight : colors.textFaint}
+                />
+              </Pressable>
+            ) : undefined
+          }
           data={friends ?? []}
           keyExtractor={(f) => f.id}
           style={styles.list}
@@ -86,7 +128,7 @@ export function ForwardSheet({
           }}
         />
         <Button
-          title={chosen.size > 1 ? `إرسال (${chosen.size})` : 'إرسال'}
+          title={chosen.size > 1 ? `${action} (${chosen.size})` : action}
           icon="arrow-redo"
           onPress={send}
           loading={sending}
@@ -122,5 +164,13 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
   },
   name: { flex: 1, color: colors.text, fontSize: 16, textAlign: alignRight },
+  extra: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   empty: { color: colors.textMuted, textAlign: 'center', padding: spacing.lg },
 });

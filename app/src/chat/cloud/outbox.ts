@@ -5,10 +5,15 @@ import type { KV } from '../kv';
 import { uploadCloudLocal } from '../media/cloud-transfer';
 import { keepPicked, pickedSize } from '../media/keep';
 import type { Picked } from '../media/types';
-import { MAX_TEXT } from '../engine/types';
+import { ChatMessage, MAX_TEXT } from '../engine/types';
+import type { KindInput, Kinds, ReplyPreview } from '../kinds';
 import type { CloudFiles } from './files';
 
 /** A message written here that is not on the server yet (sent when online). */
+/** The message being answered. */
+export type Answer = ReplyPreview | null | undefined;
+const answers = (r: Answer) => (r ? { replyTo: r.id, reply: r } : {});
+
 export interface OutItem {
   peer: string;
   clientId: string;
@@ -16,6 +21,12 @@ export interface OutItem {
   text?: string;
   storyReply?: boolean;
   forwardOf?: string;
+  /** «رد»: the server's id of the answered message, and what to show of it meanwhile. */
+  replyTo?: string;
+  reply?: ReplyPreview;
+  /** A contact, list, place or sticker: what is sent, and how it looks until then. */
+  input?: KindInput;
+  shown?: { kind: ChatMessage['kind']; text: string; body: Kinds };
   /** An attachment: kept on the phone until uploaded. */
   file?: Omit<CloudFileRef, 'id'> & { id?: string; local: string };
   failed?: boolean;
@@ -68,13 +79,24 @@ export class Outbox {
     void this.flush();
   }
 
-  async sendText(peer: string, text: string, storyReply = false) {
+  async sendText(peer: string, text: string, storyReply = false, reply?: Answer) {
     const clean = text.trim().slice(0, MAX_TEXT);
     if (!clean) return;
-    this.add({ peer, clientId: randomId(), at: Date.now(), text: clean, storyReply: storyReply || undefined });
+    this.add({
+      peer,
+      clientId: randomId(),
+      at: Date.now(),
+      text: clean,
+      storyReply: storyReply || undefined,
+      ...answers(reply),
+    });
   }
 
-  async sendFile(peer: string, picked: Picked, once = false) {
+  sendKind(peer: string, input: KindInput, shown: NonNullable<OutItem['shown']>, reply?: Answer) {
+    this.add({ peer, clientId: randomId(), at: Date.now(), input, shown, ...answers(reply) });
+  }
+
+  async sendFile(peer: string, picked: Picked, once = false, reply?: Answer) {
     const clientId = randomId();
     const local = await keepPicked(this.deps.userId, `out-${clientId}`, picked);
     const i = picked.info;
@@ -82,6 +104,7 @@ export class Outbox {
       peer,
       clientId,
       at: Date.now(),
+      ...answers(reply),
       file: {
         kind: i.kind,
         name: i.name.slice(0, 200),
@@ -128,6 +151,8 @@ export class Outbox {
           text: o.text,
           storyReply: o.storyReply,
           forwardOf: o.forwardOf,
+          replyTo: o.replyTo,
+          ...o.input,
           file: o.file ? (ref as CloudFileRef) : undefined,
         });
         if (o.file?.id) {
