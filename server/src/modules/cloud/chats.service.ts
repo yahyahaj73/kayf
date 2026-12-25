@@ -1,5 +1,7 @@
+import { createHash, randomBytes, timingSafeEqual } from "crypto";
 import type { Extras } from "./extras";
-import { query, queryOne } from "../../db/pool";
+import { buildKind, KindBody, KindInput, MAX_ITEMS } from "./kinds";
+import { query, queryOne, transaction } from "../../db/pool";
 import {
   badRequest,
   conflict,
@@ -8,7 +10,7 @@ import {
 } from "../../lib/http-error";
 import { openJson, sealJson } from "../../lib/seal";
 import { isOnline, notify } from "../chat/chat.realtime";
-import { assertCanChat } from "../chat/chat.service";
+import { assertCanChat as assertFriends } from "../chat/chat.service";
 import { notifyNewMessage } from "../push/push.service";
 import { defaultTimer } from "../account/privacy.routes";
 import { dropFiles } from "./file-refs";
@@ -20,7 +22,14 @@ import { dropFiles } from "./file-refs";
 
 export interface FileRef extends Extras {
   id: string;
-  kind: "image" | "video" | "voice" | "videonote" | "file";
+  kind:
+    | "image"
+    | "video"
+    | "voice"
+    | "videonote"
+    | "audio"
+    | "sticker"
+    | "file";
   name: string;
   mime: string;
   size: number;
@@ -40,7 +49,7 @@ export interface Forwarded {
   username?: string;
 }
 
-export interface Body {
+export interface Body extends KindBody {
   text?: string;
   file?: FileRef;
   fwd?: Forwarded;
@@ -49,6 +58,20 @@ export interface Body {
   system?: string;
   /** View-once already opened by the friend: the file is gone. */
   viewed?: boolean;
+  /** «رد»: the message it answers. */
+  replyTo?: string;
+  /** «معدّلة»: when. */
+  editedAt?: number;
+}
+
+/** What the answer shows of the answered message (never stored: gone when that one is deleted). */
+export interface ReplyPreview {
+  id: string;
+  clientId: string;
+  sender: string;
+  kind: string;
+  text?: string;
+  file?: FileRef["kind"];
 }
 
 export interface MessageOut extends Body {
@@ -58,6 +81,7 @@ export interface MessageOut extends Body {
   kind: string;
   at: number;
   expiresAt: number | null;
+  reply?: ReplyPreview;
 }
 
 interface Row {
@@ -68,6 +92,11 @@ interface Row {
   body: Buffer;
   created_at: Date;
   expires_at: Date | null;
+}
+
+/** Friends only; my own chat («الرسائل المحفوظة») is always open. */
+async function assertCanChat(me: string, peer: string) {
+  if (me !== peer) await assertFriends(me, peer);
 }
 
 export const pair = (a: string, b: string): [string, string] =>
@@ -83,6 +112,44 @@ function toOut(r: Row): MessageOut {
     at: r.created_at.getTime(),
     expiresAt: r.expires_at ? r.expires_at.getTime() : null,
   };
+}
+
+/** Fills in what each answer answers. `viewer`: leaves out what they deleted on their side. */
+async function withReplies(
+  list: MessageOut[],
+  viewer?: string,
+): Promise<MessageOut[]> {
+  const ids = [
+    ...new Set(list.map((m) => m.replyTo).filter((x): x is string => !!x)),
+  ];
+  if (!ids.length) return list;
+  const rows = await query<Row & { user_a: string; user_b: string }>(
+    `SELECT m.* FROM messages m
+      WHERE m.id = ANY ($1::uuid[]) AND (m.expires_at IS NULL OR m.expires_at > now())
+        AND ($2::uuid IS NULL OR (
+          NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.user_id = $2 AND h.message_id = m.id)
+          AND m.created_at > COALESCE((SELECT cleared_at FROM chat_state
+                WHERE user_id = $2 AND peer_id = CASE WHEN m.user_a = $2 THEN m.user_b ELSE m.user_a END), 'epoch')))`,
+    [ids, viewer ?? null],
+  );
+  const found = new Map(
+    rows.map((r) => {
+      const b = openJson<Body>(r.body);
+      const p: ReplyPreview = {
+        id: r.id,
+        clientId: r.client_id,
+        sender: r.sender_id,
+        kind: r.kind,
+        ...(b.text ? { text: b.text.slice(0, 120) } : {}),
+        ...(b.file ? { file: b.file.kind } : {}),
+      };
+      return [r.id, p];
+    }),
+  );
+  return list.map((m) => {
+    const reply = m.replyTo ? found.get(m.replyTo) : undefined;
+    return reply ? { ...m, reply } : m;
+  });
 }
 
 /** Tell every device of both people (the app updates the chat live). */
@@ -127,14 +194,14 @@ export async function insertMessage(
   me: string,
   peer: string,
   input: { clientId: string; kind: string; body: Body },
-  opts: { push?: boolean; timer?: boolean } = {},
+  opts: { push?: boolean; timer?: boolean; liveToken?: Buffer } = {},
 ): Promise<MessageOut> {
   const [a, b] = pair(me, peer);
   const timer =
     opts.timer === false ? null : (await settingsOf(me, peer)).timer;
   const row = await queryOne<Row>(
-    `INSERT INTO messages (user_a, user_b, sender_id, client_id, kind, body, expires_at, file_id)
-     VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7::bigint IS NULL THEN NULL ELSE now() + ($7::bigint * interval '1 millisecond') END, $8)
+    `INSERT INTO messages (user_a, user_b, sender_id, client_id, kind, body, expires_at, file_id, live_until, live_token)
+     VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7::bigint IS NULL THEN NULL ELSE now() + ($7::bigint * interval '1 millisecond') END, $8, $9, $10)
      ON CONFLICT (sender_id, client_id) DO NOTHING
      RETURNING id, sender_id, client_id, kind, body, created_at, expires_at`,
     [
@@ -146,6 +213,8 @@ export async function insertMessage(
       sealJson(input.body),
       timer,
       input.body.file?.id ?? null,
+      input.body.place?.live ? new Date(input.body.place.live.until) : null,
+      opts.liveToken ?? null,
     ],
   );
   if (!row) {
@@ -155,12 +224,12 @@ export async function insertMessage(
       [me, input.clientId],
     );
     if (!old) throw conflict("DUPLICATE");
-    return toOut(old);
+    return (await withReplies([toOut(old)]))[0]!;
   }
-  const out = toOut(row);
+  const out = (await withReplies([toOut(row)]))[0]!;
   // A chat I had deleted comes back with the new message (Telegram does the same).
   broadcast(me, peer, "msg", out);
-  if (opts.push && !isOnline(peer) && !(await isArchived(peer, me)))
+  if (opts.push && peer !== me && !isOnline(peer) && !(await isArchived(peer, me)))
     void notifyNewMessage(me, peer).catch((e) =>
       console.error("push failed:", (e as Error).message),
     );
@@ -196,9 +265,11 @@ export async function sendMessage(
     file?: FileRef;
     storyReply?: boolean;
     forwardOf?: string;
-  },
-) {
+    replyTo?: string;
+  } & KindInput,
+): Promise<{ message: MessageOut; liveToken?: string }> {
   await assertCanChat(me, peer);
+  let copied: { kind: string; body: KindBody } | undefined;
   let fwd: Forwarded | undefined;
   if (input.forwardOf) {
     // Forwarding: copy a message I can see. Not view-once, not from a chat with «تعطيل المشاركة».
@@ -207,6 +278,7 @@ export async function sendMessage(
     const b = openJson<Body>(src.body);
     if (b.file?.once || b.viewed || b.system || b.call)
       throw badRequest("CANNOT_FORWARD");
+    if (b.place?.live) throw badRequest("CANNOT_FORWARD");
     if ((await settingsOf(me, src.peer)).noShare)
       throw forbidden("SHARING_DISABLED");
     input = {
@@ -215,10 +287,28 @@ export async function sendMessage(
       file: b.file,
       forwardOf: src.id,
     };
+    if (!["text", "file"].includes(src.kind))
+      copied = {
+        kind: src.kind,
+        body: {
+          contact: b.contact,
+          place: b.place,
+          list: b.list,
+          sticker: b.sticker,
+        },
+      };
     // Forwarding a forward keeps the first sender.
     fwd = b.fwd ?? (await forwardedFrom(src.sender_id));
   }
-  if (!input.text && !input.file) throw badRequest("EMPTY_MESSAGE");
+  const special = copied ?? (await buildKind(me, input));
+  if (!input.text && !input.file && !special) throw badRequest("EMPTY_MESSAGE");
+  if (input.file && special) throw badRequest("ONE_THING_PER_MESSAGE");
+  if (input.replyTo) {
+    const to = await messageRow(me, input.replyTo);
+    // Only something in this chat; an answer to a deleted message is a plain one.
+    if (to.peer !== peer || to.kind === "system")
+      throw badRequest("CANNOT_REPLY");
+  }
   if (input.file) {
     const f = await queryOne<{ owner_id: string; complete: boolean }>(
       "SELECT owner_id, complete FROM cloud_files WHERE id = $1",
@@ -246,13 +336,199 @@ export async function sendMessage(
     ...(input.file ? { file: input.file } : {}),
     ...(input.storyReply ? { storyReply: true } : {}),
     ...(fwd ? { fwd } : {}),
+    ...(input.replyTo ? { replyTo: input.replyTo } : {}),
+    ...(special?.body ?? {}),
   };
-  return insertMessage(
+  const live = !!body.place?.live;
+  // One «موقع مباشر» at a time in a chat.
+  if (live) await endLiveOf(me, peer);
+  const secret = live ? randomBytes(24) : undefined;
+  const message = await insertMessage(
     me,
     peer,
-    { clientId: input.clientId, kind: input.file ? "file" : "text", body },
-    { push: true },
+    {
+      clientId: input.clientId,
+      kind: special?.kind ?? (input.file ? "file" : "text"),
+      body,
+    },
+    { push: true, liveToken: secret && tokenHash(secret) },
   );
+  return {
+    message,
+    ...(secret ? { liveToken: secret.toString("base64url") } : {}),
+  };
+}
+
+// ---------------------------------------------------------------- changing a message
+
+/** Changes a stored message and tells both sides. `fn` returns null for no change. */
+async function changeBody(
+  id: string,
+  fn: (body: Body, row: Row) => Body | null,
+  opts: { endLive?: boolean } = {},
+): Promise<MessageOut | null> {
+  const done = await transaction(async (db) => {
+    const row = (
+      await db.query<Row & { user_a: string; user_b: string }>(
+        "SELECT * FROM messages WHERE id = $1 FOR UPDATE",
+        [id],
+      )
+    ).rows[0];
+    if (!row) return null;
+    const next = fn(openJson<Body>(row.body), row);
+    if (!next) return null;
+    const body = sealJson(next);
+    await db.query(
+      `UPDATE messages SET body = $2${opts.endLive ? ", live_until = NULL, live_token = NULL" : ""} WHERE id = $1`,
+      [id, body],
+    );
+    return { ...row, body };
+  });
+  if (!done) return null;
+  const out = (await withReplies([toOut(done)]))[0]!;
+  broadcast(
+    done.sender_id,
+    done.user_a === done.sender_id ? done.user_b : done.user_a,
+    "update",
+    out,
+  );
+  return out;
+}
+
+export const EDIT_MS = 48 * 3600_000;
+
+/** «تعديل»: my own text, within two days (any time in my own chat). */
+export async function editMessage(me: string, id: string, text: string) {
+  const r = await messageRow(me, id);
+  if (r.sender_id !== me) throw forbidden("NOT_YOUR_MESSAGE");
+  if (r.peer !== me) await assertCanChat(me, r.peer);
+  if (r.kind !== "text" || openJson<Body>(r.body).fwd)
+    throw badRequest("CANNOT_EDIT");
+  if (r.peer !== me && Date.now() - r.created_at.getTime() > EDIT_MS)
+    throw badRequest("TOO_LATE_TO_EDIT");
+  const out = await changeBody(id, (b) =>
+    b.text === text ? null : { ...b, text, editedAt: Date.now() },
+  );
+  return out ?? toOut(r);
+}
+
+/** «قائمة المهام»: either of us ticks a line or adds one. */
+export async function changeList(
+  me: string,
+  id: string,
+  c: { item?: string; done?: boolean; add?: string },
+) {
+  const r = await messageRow(me, id);
+  await assertCanChat(me, r.peer);
+  if (r.kind !== "list") throw badRequest("NOT_A_LIST");
+  await changeBody(id, (b) => {
+    const list = b.list!;
+    let items = list.items.map((i) =>
+      i.id === c.item && c.done !== undefined ? { ...i, done: c.done } : i,
+    );
+    if (c.add) {
+      if (items.length >= MAX_ITEMS) throw badRequest("LIST_FULL");
+      const next = Math.max(0, ...items.map((i) => Number(i.id))) + 1;
+      items = [...items, { id: String(next), text: c.add, done: false }];
+    }
+    return {
+      ...b,
+      text: `☑️ ${list.title}\n${items.map((i) => `${i.done ? "✅" : "▫️"} ${i.text}`).join("\n")}`,
+      list: { ...list, items },
+    };
+  });
+}
+
+// ---------------------------------------------------------------- «موقع مباشر»
+
+const tokenHash = (secret: Buffer) =>
+  createHash("sha256").update(secret).digest();
+
+/** Over: the position is wiped from the server; the line stays («انتهى»). */
+function endLive(id: string) {
+  return changeBody(
+    id,
+    (b) =>
+      b.place?.live && !b.place.live.ended
+        ? {
+            ...b,
+            place: {
+              lat: 0,
+              lng: 0,
+              live: {
+                until: b.place.live.until,
+                at: b.place.live.at,
+                ended: true,
+              },
+            },
+          }
+        : null,
+    { endLive: true },
+  );
+}
+
+async function endLiveOf(me: string, peer: string) {
+  const [a, b] = pair(me, peer);
+  const rows = await query<{ id: string }>(
+    "SELECT id FROM messages WHERE user_a = $1 AND user_b = $2 AND sender_id = $3 AND live_until IS NOT NULL",
+    [a, b, me],
+  );
+  for (const r of rows) await endLive(r.id);
+}
+
+export async function stopLive(me: string, id: string) {
+  const r = await messageRow(me, id);
+  if (r.sender_id !== me) throw forbidden("NOT_YOUR_MESSAGE");
+  await endLive(id);
+}
+
+/**
+ * The sharing phone's service reports here: it works without the app being open,
+ * so it carries a secret that moves this one message and nothing else.
+ * False = over (the service stops).
+ */
+export async function moveLive(
+  id: string,
+  token: string,
+  to: { lat: number; lng: number; acc?: number } | "stop",
+): Promise<boolean> {
+  const r = await queryOne<{
+    user_a: string;
+    user_b: string;
+    sender_id: string;
+    live_until: Date | null;
+    live_token: Buffer | null;
+  }>(
+    "SELECT user_a, user_b, sender_id, live_until, live_token FROM messages WHERE id = $1",
+    [id],
+  );
+  const given = tokenHash(Buffer.from(token, "base64url"));
+  if (!r?.live_token || !timingSafeEqual(given, r.live_token)) return false;
+  const peer = r.user_a === r.sender_id ? r.user_b : r.user_a;
+  const allowed = await assertCanChat(r.sender_id, peer).then(
+    () => true,
+    () => false,
+  );
+  const active = await queryOne(
+    "SELECT 1 FROM users WHERE id = $1 AND status = 'active'",
+    [r.sender_id],
+  );
+  if (
+    to === "stop" ||
+    !allowed ||
+    !active ||
+    !r.live_until ||
+    r.live_until.getTime() <= Date.now()
+  ) {
+    await endLive(id);
+    return false;
+  }
+  const out = await changeBody(id, (b) =>
+    b.place?.live && !b.place.live.ended
+      ? { ...b, place: { ...to, live: { ...b.place.live, at: Date.now() } } }
+      : null,
+  );
+  return !!out;
 }
 
 /** A brand-new chat takes the starter's «مؤقت المحادثة لكل المحادثات الجديدة». */
@@ -332,10 +608,12 @@ export async function listMessages(
       ORDER BY m.created_at DESC, m.id DESC LIMIT $${params.length}`,
     params,
   );
-  const st = await stateOf(peer, me); // the friend's read mark → my ✓✓
+  // The friend's read mark → my ✓✓ (my own chat is always read).
+  const st = peer === me ? null : await stateOf(peer, me);
   return {
-    messages: rows.map(toOut),
-    peerReadAt: st ? st.read_at.getTime() : 0,
+    messages: await withReplies(rows.map(toOut), me),
+    peerReadAt:
+      peer === me ? Date.now() + 60_000 : st ? st.read_at.getTime() : 0,
   };
 }
 
@@ -347,6 +625,7 @@ export async function listChats(me: string) {
       unread: number;
       pinned_at: Date | null;
       archived: boolean;
+      locked: boolean;
       marked_unread: boolean;
       peer_read: Date | null;
       muted_until: Date | null;
@@ -370,7 +649,7 @@ export async function listChats(me: string) {
             (SELECT count(*)::int FROM visible v
               WHERE v.peer = l.peer AND v.sender_id <> $1 AND v.kind <> 'system'
                 AND v.created_at > COALESCE(s.read_at, 'epoch')) AS unread,
-            s.pinned_at, COALESCE(s.archived, false) AS archived, COALESCE(s.marked_unread, false) AS marked_unread,
+            s.pinned_at, COALESCE(s.archived, false) AS archived, COALESCE(s.locked, false) AS locked, COALESCE(s.marked_unread, false) AS marked_unread,
             ps.read_at AS peer_read,
             mu.until AS muted_until, (mu.user_id IS NOT NULL AND (mu.until IS NULL OR mu.until > now())) AS muted
        FROM last l
@@ -386,10 +665,11 @@ export async function listChats(me: string) {
     at: Date;
     pinned_at: Date | null;
     archived: boolean;
+    locked: boolean;
     marked_unread: boolean;
     muted: boolean;
   }>(
-    `SELECT s.peer_id AS peer, s.cleared_at AS at, s.pinned_at, s.archived, s.marked_unread,
+    `SELECT s.peer_id AS peer, s.cleared_at AS at, s.pinned_at, s.archived, s.locked, s.marked_unread,
             (mu.user_id IS NOT NULL AND (mu.until IS NULL OR mu.until > now())) AS muted
        FROM chat_state s
        LEFT JOIN chat_mutes mu ON mu.user_id = $1 AND mu.friend_id = s.peer_id
@@ -410,6 +690,7 @@ export async function listChats(me: string) {
     markedUnread: r.marked_unread,
     pinnedAt: r.pinned_at ? r.pinned_at.getTime() : null,
     archived: r.archived,
+    locked: r.locked,
     muted: r.muted,
     peerReadAt: 0,
   }));
@@ -420,8 +701,14 @@ export async function listChats(me: string) {
     markedUnread: r.marked_unread,
     pinnedAt: r.pinned_at ? r.pinned_at.getTime() : null,
     archived: r.archived,
+    locked: r.locked,
     muted: r.muted,
-    peerReadAt: r.peer_read ? r.peer_read.getTime() : 0,
+    peerReadAt:
+      r.peer === me
+        ? Date.now() + 60_000
+        : r.peer_read
+          ? r.peer_read.getTime()
+          : 0,
   }));
   return [...chats, ...kept];
 }
@@ -452,6 +739,7 @@ export async function markRead(me: string, peer: string, upTo?: number) {
     [at],
   );
   notify(me, { type: "chat", peer, ev: "state" });
+  if (peer === me) return;
   notify(peer, {
     type: "chat",
     peer: me,
@@ -465,7 +753,12 @@ export const PIN_LIMIT = 5;
 export async function setState(
   me: string,
   peer: string,
-  s: { pinned?: boolean; archived?: boolean; unread?: boolean },
+  s: {
+    pinned?: boolean;
+    archived?: boolean;
+    unread?: boolean;
+    locked?: boolean;
+  },
 ) {
   if (s.pinned === true) {
     const n = await queryOne<{ n: number }>(
@@ -484,6 +777,8 @@ export async function setState(
       "archived = $3, pinned_at = CASE WHEN $3 THEN NULL ELSE pinned_at END",
       [s.archived],
     );
+  if (s.locked !== undefined)
+    await upsertState(me, peer, "locked = $3", [s.locked]);
   if (s.unread !== undefined)
     await upsertState(me, peer, "marked_unread = $3", [s.unread]);
   notify(me, { type: "chat", peer, ev: "state" });
@@ -513,6 +808,7 @@ async function messageRow(me: string, id: string) {
  */
 export async function deleteMessage(me: string, id: string, everyone: boolean) {
   const r = await messageRow(me, id);
+  if (r.peer === me) everyone = true;
   if (everyone) {
     if (r.sender_id !== me) throw forbidden("NOT_YOUR_MESSAGE");
     const gone = await query<{ file_id: string | null }>(
@@ -541,14 +837,15 @@ export async function deleteChat(me: string, peer: string, both: boolean) {
     "cleared_at = now(), pinned_at = NULL, archived = false, marked_unread = false, kept = false",
     [],
   );
-  if (both) {
+  // My own chat has no other side: deleting it deletes the messages.
+  if (both || peer === me) {
     const [a, b] = pair(me, peer);
     const gone = await query<{ file_id: string | null }>(
       "DELETE FROM messages WHERE user_a = $1 AND user_b = $2 AND sender_id = $3 RETURNING file_id",
       [a, b, me],
     );
     await dropFiles(gone.map((g) => g.file_id));
-    notify(peer, { type: "chat", peer: me, ev: "reload" });
+    if (peer !== me) notify(peer, { type: "chat", peer: me, ev: "reload" });
   }
   notify(me, { type: "chat", peer, ev: "reload" });
 }
@@ -683,8 +980,12 @@ async function isHidden(me: string, id: string) {
   ));
 }
 
-/** Every minute: messages past «مؤقت المحادثة» are gone for good. */
+/** Every minute: messages past «مؤقت المحادثة» are gone for good, and finished live locations are wiped. */
 export async function purgeExpired() {
+  const over = await query<{ id: string }>(
+    "SELECT id FROM messages WHERE live_until < now() LIMIT 200",
+  );
+  for (const m of over) await endLive(m.id);
   const gone = await query<{ file_id: string | null }>(
     "DELETE FROM messages WHERE expires_at IS NOT NULL AND expires_at < now() RETURNING file_id",
   );

@@ -14,7 +14,9 @@ import {
 } from "./modules/releases/releases.routes";
 import { mountWebApp } from "./web";
 import { chatRouter } from "./modules/chat/chat.routes";
-import { cloudChatsRouter } from "./modules/cloud/chats.routes";
+import { mapRouter } from "./modules/map/map.routes";
+import { stickersRouter } from "./modules/stickers/stickers.routes";
+import { cloudChatsRouter, liveRouter } from "./modules/cloud/chats.routes";
 import { cloudStoriesRouter } from "./modules/cloud/stories-memories.routes";
 import { serverBackupRouter } from "./modules/server-backup/server-backup.routes";
 import { wallsRouter } from "./modules/cloud/walls.routes";
@@ -71,6 +73,7 @@ export function createApp() {
         "X-App-Version-Name",
         "X-Platform",
         "X-Device-Name",
+        "X-Device-Id",
       ],
       exposedHeaders: ["Content-Range", "Accept-Ranges", "ETag"],
       maxAge: 600,
@@ -80,6 +83,9 @@ export function createApp() {
   app.use("/api/ci", ciRouter);
   // Cloud media: 2 MB pieces (raw), before the JSON body parser.
   app.use("/api/files", filesRouter);
+  // Many small pictures at once: their own limits.
+  app.use("/api/map", mapRouter);
+  app.use("/api/stickers", stickersRouter);
   // Encrypted attachments: raw bytes, before the JSON body parser.
   app.use("/api/chat/files", chatFilesRouter);
   // Encrypted backups: raw bytes, before the JSON body parser.
@@ -121,6 +127,7 @@ export function createApp() {
   app.use("/api/c", cloudChatsRouter);
   app.use("/api/c", cloudStoriesRouter);
   app.use("/api/c", wallsRouter);
+  app.use("/api/live", liveRouter);
   app.use("/api/sessions", sessionsRouter);
   app.use("/api/push", pushRouter);
   app.use("/api/account/privacy", privacyRouter);

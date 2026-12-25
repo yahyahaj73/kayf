@@ -72,6 +72,18 @@ const EnvSchema = z.object({
     .regex(/^B[A-Za-z0-9+/]{86}=$/)
     .optional()
     .or(z.literal("")),
+  // «ملصقات» from Telegram links: a bot's token (it only reads public packs). Unset = off.
+  TELEGRAM_BOT_TOKEN: z
+    .string()
+    .regex(/^\d{5,15}:[A-Za-z0-9_-]{30,60}$/)
+    .optional()
+    .or(z.literal("")),
+  /** Only changed by the tests. */
+  TELEGRAM_API_BASE: z.string().url().default("https://api.telegram.org"),
+  // Map pictures ({z}/{x}/{y}); fetched by the server, so nobody else sees who looks where.
+  MAP_TILE_URL: z
+    .string()
+    .default("https://tile.openstreetmap.org/{z}/{x}/{y}.png"),
   // Tests: a fake TURN server list instead of calling Cloudflare.
   TURN_TEST_FAKE: z.string().optional(),
   // Space of the database (the free Render plan: 1 GB). Set it higher on a bigger server.
@@ -115,6 +127,12 @@ export const config = {
     displayName: env.OWNER_DISPLAY_NAME || undefined,
     password: env.OWNER_PASSWORD || undefined,
   },
+  telegram: {
+    token: env.TELEGRAM_BOT_TOKEN || undefined,
+    base: env.TELEGRAM_API_BASE,
+  },
+  mapTiles: env.MAP_TILE_URL,
+  siteUrl: env.RENDER_EXTERNAL_URL || "https://kayf.invalid",
   storageLimitBytes: env.STORAGE_LIMIT_BYTES,
   authRateLimit: env.AUTH_RATE_LIMIT,
   push: {

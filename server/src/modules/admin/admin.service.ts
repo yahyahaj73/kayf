@@ -5,6 +5,7 @@ import { badRequest, forbidden, notFound } from "../../lib/http-error";
 import { generateTempPassword, hashPassword } from "../../lib/password";
 import { revokeAllRefreshTokens } from "../../lib/tokens";
 import { closeUserSockets } from "../chat/chat.realtime";
+import { refsOf } from "./refs";
 import { UserRow, toAdminDto } from "../users/user.model";
 
 type Status = UserRow["status"];
@@ -46,7 +47,11 @@ export async function listUsers(status?: Status) {
     : await query<UserRow>(
         "SELECT * FROM users WHERE role = 'member' ORDER BY created_at DESC LIMIT 500",
       );
-  return rows.map(toAdminDto);
+  const devices = await refsOf(rows.map((r) => r.id));
+  return rows.map((r) => ({
+    ...toAdminDto(r),
+    devices: devices.get(r.id) ?? [],
+  }));
 }
 
 async function setStatus(

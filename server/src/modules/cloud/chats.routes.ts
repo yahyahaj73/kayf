@@ -1,21 +1,39 @@
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
+import { query, queryOne } from "../../db/pool";
+import { openJson, sealJson } from "../../lib/seal";
 import { z } from "zod";
 import { asyncHandler } from "../../lib/async-handler";
 import { parse, uuidSchema } from "../../lib/validate";
 import { requireAuth, requirePasswordSet } from "../../middleware/auth";
 import { sendLimiter } from "../../middleware/rate-limit";
 import { extras } from "./extras";
+import {
+  accuracy,
+  kindInputs,
+  latitude,
+  longitude,
+} from "./kinds";
 import * as c from "./chats.service";
 
 /** Cloud chats API (`/api/c`). Every device of an account sees the same chats. */
 export const cloudChatsRouter = Router();
 cloudChatsRouter.use(requireAuth, requirePasswordSet);
 
+const idParam = z.object({ id: uuidSchema });
 const peerParam = z.object({ peer: uuidSchema });
 const clientId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 const fileRef = z.object({
   id: uuidSchema,
-  kind: z.enum(["image", "video", "voice", "videonote", "file"]),
+  kind: z.enum([
+    "image",
+    "video",
+    "voice",
+    "videonote",
+    "audio",
+    "sticker",
+    "file",
+  ]),
   name: z.string().max(200),
   mime: z.string().max(100),
   size: z.number().int().min(0),
@@ -70,12 +88,12 @@ cloudChatsRouter.post(
         storyReply: z.boolean().optional(),
         /** Forwarding: the message being forwarded (the server adds the sender as their privacy allows). */
         forwardOf: uuidSchema.optional(),
+        replyTo: uuidSchema.optional(),
+        ...kindInputs,
       }),
       req.body,
     );
-    res
-      .status(201)
-      .json({ message: await c.sendMessage(req.user!.id, peer, body) });
+    res.status(201).json(await c.sendMessage(req.user!.id, peer, body));
   }),
 );
 
@@ -101,6 +119,7 @@ cloudChatsRouter.put(
         pinned: z.boolean().optional(),
         archived: z.boolean().optional(),
         unread: z.boolean().optional(),
+        locked: z.boolean().optional(),
       }),
       req.body,
     );
@@ -192,5 +211,112 @@ cloudChatsRouter.post(
     const { id } = parse(z.object({ id: uuidSchema }), req.params);
     await c.viewed(req.user!.id, id);
     res.json({ ok: true });
+  }),
+);
+
+cloudChatsRouter.put(
+  "/messages/:id",
+  sendLimiter,
+  asyncHandler(async (req, res) => {
+    const { id } = parse(idParam, req.params);
+    const { text } = parse(
+      z.object({ text: z.string().trim().min(1).max(8000) }),
+      req.body,
+    );
+    res.json({ message: await c.editMessage(req.user!.id, id, text) });
+  }),
+);
+
+cloudChatsRouter.post(
+  "/messages/:id/list",
+  sendLimiter,
+  asyncHandler(async (req, res) => {
+    const { id } = parse(idParam, req.params);
+    const change = parse(
+      z.union([
+        z.object({ item: z.string().max(4), done: z.boolean() }),
+        z.object({ add: z.string().trim().min(1).max(200) }),
+      ]),
+      req.body,
+    );
+    await c.changeList(req.user!.id, id, change);
+    res.json({ ok: true });
+  }),
+);
+
+cloudChatsRouter.post(
+  "/messages/:id/live/stop",
+  asyncHandler(async (req, res) => {
+    const { id } = parse(idParam, req.params);
+    await c.stopLive(req.user!.id, id);
+    res.json({ ok: true });
+  }),
+);
+
+const REPLIES = z.object({
+  replies: z.array(z.string().trim().min(1).max(1000)).max(50),
+});
+
+/** «الردود السريعة»: the same on every device of the account. */
+cloudChatsRouter.get(
+  "/quick-replies",
+  asyncHandler(async (req, res) => {
+    const r = await queryOne<{ body: Buffer }>(
+      "SELECT body FROM quick_replies WHERE user_id = $1",
+      [req.user!.id],
+    );
+    res.json({ replies: r ? openJson<string[]>(r.body) : [] });
+  }),
+);
+cloudChatsRouter.put(
+  "/quick-replies",
+  asyncHandler(async (req, res) => {
+    const { replies } = parse(REPLIES, req.body);
+    await query(
+      `INSERT INTO quick_replies (user_id, body) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET body = $2`,
+      [req.user!.id, sealJson(replies)],
+    );
+    res.json({ replies });
+  }),
+);
+
+/**
+ * «موقع مباشر» from the phone's own service, which has no session: the secret
+ * it was given moves (or stops) that one message only.
+ */
+export const liveRouter = Router();
+liveRouter.use(
+  rateLimit({
+    windowMs: 60_000,
+    limit: 60,
+    keyGenerator: (req) => req.path.split("/")[1] || "live",
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+  }),
+);
+liveRouter.post(
+  "/:id",
+  asyncHandler(async (req, res) => {
+    const { id } = parse(idParam, req.params);
+    const { token, stop, ...at } = parse(
+      z.union([
+        z.object({ token: z.string().max(64), stop: z.literal(true) }),
+        z.object({
+          token: z.string().max(64),
+          stop: z.undefined().optional(),
+          lat: latitude,
+          lng: longitude,
+          acc: accuracy,
+        }),
+      ]),
+      req.body,
+    );
+    const on = await c.moveLive(
+      id,
+      token,
+      stop ? "stop" : (at as { lat: number; lng: number; acc?: number }),
+    );
+    res.status(on || stop ? 200 : 410).json({ live: on });
   }),
 );

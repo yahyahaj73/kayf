@@ -4,7 +4,7 @@ import { createHash } from "crypto";
 import { appendFile } from "fs/promises";
 import webpush from "web-push";
 import { config } from "../../config";
-import { query } from "../../db/pool";
+import { query, queryOne } from "../../db/pool";
 import { nameFor, isMuted } from "../social/social.service";
 import { declineSecret } from "../calls/decline";
 import { Fcm } from "./fcm";
@@ -169,6 +169,17 @@ export async function notifyNewMessage(senderId: string, recipientId: string) {
   if (await isMuted(recipientId, senderId)) return;
   // The name the recipient gave this friend, if any.
   const name = await nameFor(recipientId, senderId);
+  // «قفل المحادثة»: not a word about who wrote.
+  const locked = await queryOne(
+    "SELECT 1 FROM chat_state WHERE user_id = $1 AND peer_id = $2 AND locked",
+    [recipientId, senderId],
+  );
+  if (locked)
+    return sendTo(recipientId, {
+      title: "كيف",
+      body: "رسالة جديدة",
+      tag: `chat-${senderId}`,
+    });
   await sendTo(recipientId, {
     title: "كيف",
     from: name ?? "صديق",

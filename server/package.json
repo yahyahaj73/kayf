@@ -26,6 +26,7 @@
     "test:backup": "node test/backup.mjs",
     "test:calls": "node test/calls.mjs",
     "test:cloud": "node test/cloud.mjs",
+    "test:tools": "node test/tools.mjs",
     "test:hardening": "node test/hardening.mjs",
     "test:server-backup": "node test/server-backup.mjs"
   },

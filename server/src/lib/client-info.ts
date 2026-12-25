@@ -7,6 +7,8 @@ export interface ClientInfo {
   appVersion?: string;
   platform?: string;
   deviceName?: string;
+  /** The same for one phone, whoever signs in on it. */
+  deviceId?: string;
 }
 
 const clip = (v: string | undefined, n: number) =>
@@ -36,5 +38,8 @@ export function clientInfo(req: Request, deviceName?: string): ClientInfo {
     ),
     platform: clip(req.header("x-platform"), 16),
     deviceName: clip(deviceName ?? headerName(req.header("x-device-name")), 64),
+    deviceId: /^[A-Za-z0-9_-]{16,64}$/.test(req.header("x-device-id") ?? "")
+      ? req.header("x-device-id")
+      : undefined,
   };
 }

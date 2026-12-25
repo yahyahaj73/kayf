@@ -7,6 +7,7 @@ import {
   requireOwner,
   requirePasswordSet,
 } from "../../middleware/auth";
+import { findRef } from "./refs";
 import * as admin from "./admin.service";
 
 /** Owner-only control panel. Every route checks the owner role. */
@@ -32,6 +33,18 @@ adminRouter.get(
       req.query,
     );
     res.json({ users: await admin.listUsers(status) });
+  }),
+);
+
+/** Whose number this is (deleted accounts too). */
+adminRouter.get(
+  "/refs/:ref",
+  asyncHandler(async (req, res) => {
+    const { ref } = parse(
+      z.object({ ref: z.coerce.number().int().min(1).max(99_999_999) }),
+      req.params,
+    );
+    res.json({ found: await findRef(ref) });
   }),
 );
 

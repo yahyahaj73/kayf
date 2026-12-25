@@ -11,6 +11,7 @@ import {
   touchSession,
 } from "../modules/sessions/sessions.service";
 import { query } from "../db/pool";
+import { noteDevice } from "../modules/admin/refs";
 
 interface UserAuthRow {
   id: string;
@@ -69,7 +70,9 @@ export const requireAuth = asyncHandler(
       mustChangePassword: user.must_change_password,
       sessionId: payload.sid,
     };
-    if (payload.sid) touchSession(payload.sid, clientInfo(req));
+    const info = clientInfo(req);
+    if (payload.sid) touchSession(payload.sid, info);
+    noteDevice(user.id, info);
     touchLastSeen(user.id);
     next();
   },
