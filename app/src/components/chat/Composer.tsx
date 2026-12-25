@@ -301,7 +301,7 @@ const styles = StyleSheet.create({
     maxHeight: 140,
     color: colors.text,
     fontSize: 16,
-    paddingStart: spacing.md,
+    paddingHorizontal: spacing.md,
     paddingVertical: 11,
     textAlign: 'right',
   },

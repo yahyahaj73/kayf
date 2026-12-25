@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { clock, Cut, RecState, Take } from '@/chat/media/useVoiceRecorder';
 import { colors, radius, spacing } from '@/theme';
@@ -108,7 +108,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 64,
     // Over the round button (the right side).
-    start: spacing.sm + 2,
+    ...(Platform.OS === 'web' ? { right: spacing.sm + 2 } : { start: spacing.sm + 2 }),
     width: 42,
     paddingVertical: spacing.sm,
     borderRadius: 21,

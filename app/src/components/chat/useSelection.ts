@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { GestureResponderEvent, HostInstance } from 'react-native';
+import { GestureResponderEvent, HostInstance, Platform } from 'react-native';
 
 /**
  * Selecting messages like Telegram: hold one, then tap others, or keep the finger
@@ -12,15 +12,19 @@ export function useSelection(order: string[]) {
   const rows = useRef(new Map<string, HostInstance>());
   const spans = useRef<{ id: string; top: number; bottom: number }[]>([]);
   const start = useRef<{ id: string; before: Set<string> } | null>(null);
+  const endedAt = useRef(0);
   const latest = useRef(order);
   latest.current = order;
 
-  const toggle = (id: string) =>
+  const toggle = (id: string) => {
+    // Letting go of the held message is not a tap on it.
+    if (id === start.current?.id && Date.now() - endedAt.current < 350) return;
     setPicked((p) => {
       const next = new Set(p);
       if (!next.delete(id)) next.add(id);
       return next;
     });
+  };
 
   function hold(id: string) {
     start.current = { id, before: new Set(picked) };
@@ -31,11 +35,14 @@ export function useSelection(order: string[]) {
       v.measureInWindow((_x, y, _w, h) => spans.current.push({ id: key, top: y, bottom: y + h }));
     drag.current = true;
     setDragging(true);
+    // A mouse sends no touch events.
+    if (Platform.OS === 'web') globalThis.addEventListener('pointerup', end, { once: true });
   }
 
   function end() {
     if (!drag.current) return;
     drag.current = false;
+    endedAt.current = Date.now();
     setDragging(false);
   }
 

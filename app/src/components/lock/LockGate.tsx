@@ -13,6 +13,6 @@ export function LockGate({ peer, children }: { peer?: string; children: ReactNod
   const locked = !peer || lockedChat;
   const open = useSyncExternalStore(chatLock.subscribe, chatLock.isOpen, () => false);
   useEffect(() => (locked ? chatLock.enter() : undefined), [locked]);
-  if (locked && !open) return <UnlockView />;
+  if (locked && !open) return <UnlockView back={!!peer} />;
   return <>{children}</>;
 }

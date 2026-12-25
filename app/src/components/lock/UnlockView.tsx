@@ -16,7 +16,14 @@ const wait = (ms: number) =>
   ms >= 60_000 ? `انتظر ${Math.ceil(ms / 60_000)} دقيقة وحاول` : `انتظر ${Math.ceil(ms / 1000)} ثانية وحاول`;
 
 /** In front of a locked chat: fingerprint, code, or (forgotten / a new phone) the account's password. */
-export function UnlockView({ onUnlocked = chatLock.unlock }: { onUnlocked?: () => void }) {
+export function UnlockView({
+  onUnlocked = chatLock.unlock,
+  back = true,
+}: {
+  onUnlocked?: () => void;
+  /** False when the screen has its own back button. */
+  back?: boolean;
+}) {
   const { state } = useAuth();
   const me = state.status === 'signedIn' ? state.user.id : '';
   const [config, setConfig] = useState<LockConfig | null | undefined>(undefined);
@@ -71,15 +78,17 @@ export function UnlockView({ onUnlocked = chatLock.unlock }: { onUnlocked?: () =
   const field = byPassword || !!config?.hash;
   return (
     <Screen scroll>
-      <Pressable
-        onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-        hitSlop={12}
-        style={styles.back}
-        accessibilityRole="button"
-        accessibilityLabel="رجوع"
-      >
-        <Ionicons name="chevron-forward" size={28} color={colors.text} />
-      </Pressable>
+      {back ? (
+        <Pressable
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+          hitSlop={12}
+          style={styles.back}
+          accessibilityRole="button"
+          accessibilityLabel="رجوع"
+        >
+          <Ionicons name="chevron-forward" size={28} color={colors.text} />
+        </Pressable>
+      ) : null}
       <View style={styles.body}>
         <Ionicons name="lock-closed" size={60} color={colors.primaryLight} />
         <Text style={styles.title}>محادثة مقفلة</Text>

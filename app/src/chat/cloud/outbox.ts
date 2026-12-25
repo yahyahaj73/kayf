@@ -133,8 +133,10 @@ export class Outbox {
   }
 
   private async flushNow() {
-    for (const o of [...this.items]) {
-      if (o.failed) continue;
+    // Written while others are being sent: they go in the same round.
+    for (;;) {
+      const o = this.items.find((x) => !x.failed);
+      if (!o) return;
       try {
         if (o.file && !o.file.id) {
           const id = await uploadCloudLocal(o.file.local, o.file.mime, (p) => {

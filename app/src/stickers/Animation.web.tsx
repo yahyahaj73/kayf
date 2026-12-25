@@ -2,7 +2,19 @@ import { useEffect, useRef } from 'react';
 import { remoteText } from '@/api/remote-file';
 
 /** An animated sticker (browser). `still`: one frame, for lists. */
-export function Animation({ path, name, size, still }: { path: string; name: string; size: number; still?: boolean }) {
+export function Animation({
+  path,
+  name,
+  size,
+  still,
+  onReady,
+}: {
+  path: string;
+  name: string;
+  size: number;
+  still?: boolean;
+  onReady: () => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let anim: { destroy(): void } | null = null;
@@ -21,11 +33,12 @@ export function Animation({ path, name, size, still }: { path: string; name: str
       });
       if (still) a.goToAndStop(a.totalFrames * 0.4, true);
       anim = a;
+      onReady();
     })().catch(() => undefined);
     return () => {
       live = false;
       anim?.destroy();
     };
-  }, [path, name, still]);
+  }, [path, name, still, onReady]);
   return <div ref={box} style={{ width: size, height: size }} />;
 }

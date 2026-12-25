@@ -1,8 +1,8 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useChatEngine } from '@/chat/ChatProvider';
 import { ReplyPreview, replyLine } from '@/chat/kinds';
-import { alignRight, colors, radius, spacing } from '@/theme';
+import { alignRight, colors, spacing } from '@/theme';
 
 const useName = (r: ReplyPreview) => {
   const engine = useChatEngine();
@@ -67,12 +67,17 @@ export function ComposerStrip({
   );
 }
 
+/** A line down the right side (browsers don't turn «start» around). */
+const side = (width: number, color: string) =>
+  Platform.OS === 'web'
+    ? { borderRightWidth: width, borderRightColor: color }
+    : { borderStartWidth: width, borderStartColor: color };
+
 const styles = StyleSheet.create({
   quote: {
     backgroundColor: 'rgba(255,255,255,0.1)',
     borderRadius: 8,
-    borderStartWidth: 3,
-    borderStartColor: '#D8C8FF',
+    ...side(3, '#D8C8FF'),
     paddingHorizontal: 8,
     paddingVertical: 4,
     marginBottom: 4,
@@ -92,10 +97,8 @@ const styles = StyleSheet.create({
   },
   stripText: {
     flex: 1,
-    borderStartWidth: 2,
-    borderStartColor: colors.primaryLight,
-    paddingStart: 8,
-    borderRadius: radius.sm,
+    ...side(2, colors.primaryLight),
+    paddingHorizontal: 8,
   },
   stripTitle: { color: colors.primaryLight, fontSize: 14, fontWeight: '700', textAlign: alignRight },
   stripLine: { color: colors.textMuted, fontSize: 14, textAlign: alignRight },
