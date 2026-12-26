@@ -113,7 +113,8 @@ async function one(s: TgSticker): Promise<Incoming | null> {
     return null; // one broken sticker doesn't stop the pack
   }
   const still =
-    kind === "video" && s.thumbnail ? await download(s.thumbnail) : null;
+    // A light picture for the panels (an animation without one draws a frame).
+    kind !== "static" && s.thumbnail ? await download(s.thumbnail) : null;
   const side = (n: number) => Math.min(1024, Math.max(1, Math.round(n) || 512));
   return {
     emoji: (s.emoji ?? "🙂").slice(0, 16),

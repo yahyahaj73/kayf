@@ -1,3 +1,4 @@
+import type { Badge } from '@/api/endpoints';
 import { Platform } from 'react-native';
 import * as Application from 'expo-application';
 import { API_URL } from '@/config';
@@ -23,6 +24,7 @@ export interface Session {
 }
 
 export interface SelfUser {
+  badge?: Badge | null;
   id: string;
   username: string;
   displayName: string;
@@ -179,7 +181,7 @@ export function refreshSession(): Promise<Session | null> {
 }
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   auth?: boolean;
 }

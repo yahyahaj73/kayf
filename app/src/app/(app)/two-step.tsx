@@ -74,7 +74,13 @@ export default function TwoStepScreen() {
           </>
         ) : (
           <>
-            <TextField icon="lock-closed" placeholder="كلمة المرور الحالية" value={password} onChangeText={setPassword} secure />
+            <TextField
+              icon="lock-closed"
+              placeholder="كلمة المرور الحالية"
+              value={password}
+              onChangeText={setPassword}
+              secure
+            />
             <TextField
               icon="key"
               placeholder="كلمة المرور الإضافية"

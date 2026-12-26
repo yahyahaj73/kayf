@@ -5,6 +5,7 @@ import type { KV } from '../kv';
 import { uploadCloudLocal } from '../media/cloud-transfer';
 import { keepPicked, pickedSize } from '../media/keep';
 import type { Picked } from '../media/types';
+import { clean, TextEmoji } from '@/emoji/entities';
 import { ChatMessage, MAX_TEXT } from '../engine/types';
 import type { KindInput, Kinds, ReplyPreview } from '../kinds';
 import type { CloudFiles } from './files';
@@ -19,6 +20,8 @@ export interface OutItem {
   clientId: string;
   at: number;
   text?: string;
+  /** «الإيموجي المميز» in the words. */
+  emojis?: TextEmoji[];
   storyReply?: boolean;
   forwardOf?: string;
   /** «رد»: the server's id of the answered message, and what to show of it meanwhile. */
@@ -79,14 +82,15 @@ export class Outbox {
     void this.flush();
   }
 
-  async sendText(peer: string, text: string, storyReply = false, reply?: Answer) {
-    const clean = text.trim().slice(0, MAX_TEXT);
-    if (!clean) return;
+  async sendText(peer: string, text: string, storyReply = false, reply?: Answer, emojis: TextEmoji[] = []) {
+    const d = clean({ text, emojis }, MAX_TEXT);
+    if (!d.text) return;
     this.add({
       peer,
       clientId: randomId(),
       at: Date.now(),
-      text: clean,
+      text: d.text,
+      emojis: d.emojis.length ? d.emojis : undefined,
       storyReply: storyReply || undefined,
       ...answers(reply),
     });
@@ -151,6 +155,7 @@ export class Outbox {
         const { message } = await cloudApi.send(o.peer, {
           clientId: o.clientId,
           text: o.text,
+          emojis: o.emojis,
           storyReply: o.storyReply,
           forwardOf: o.forwardOf,
           replyTo: o.replyTo,

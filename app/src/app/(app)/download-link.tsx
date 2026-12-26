@@ -38,7 +38,11 @@ export default function DownloadLinkScreen() {
           {link}
         </Text>
         <Text style={styles.hint}>الرابط والرمز ثابتين. كل نسخة تنشرها تصير في الصفحة على طول.</Text>
-        <Button title="إرسال الرابط" icon="share-social" onPress={() => quietly(shareText(`نزّل تطبيق كيف:\n${link}`))} />
+        <Button
+          title="إرسال الرابط"
+          icon="share-social"
+          onPress={() => quietly(shareText(`نزّل تطبيق كيف:\n${link}`))}
+        />
         <Button
           title="نسخ الرابط"
           icon="copy-outline"

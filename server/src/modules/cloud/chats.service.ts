@@ -86,7 +86,7 @@ export interface ReplyPreview {
 }
 
 export interface MessageOut extends Omit<Body, "emojis" | "reactions"> {
-  emojis?: (TextEmoji & Pick<EmojiRef, "kind" | "tint">)[];
+  emojis?: (TextEmoji & Pick<EmojiRef, "kind" | "tint" | "pack">)[];
   reactions?: { user: string; e: string; ref?: EmojiRef }[];
   id: string;
   clientId: string;
@@ -119,7 +119,7 @@ export const pair = (a: string, b: string): [string, string] =>
 function tidy({ sticker, emojis, reactions, ...b }: Body) {
   const known = emojis?.flatMap((x) => {
     const ref = emojiRef(x.id);
-    return ref ? [{ ...x, kind: ref.kind, tint: ref.tint }] : [];
+    return ref ? [{ ...x, kind: ref.kind, pack: ref.pack, tint: ref.tint }] : [];
   });
   const felt = Object.entries(reactions ?? {}).map(([user, r]) => {
     const ref = r.id ? emojiRef(r.id) : undefined;

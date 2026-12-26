@@ -8,6 +8,7 @@ export interface EmojiRef {
   id: string;
   kind: "static" | "animated" | "video";
   emoji: string;
+  pack: string;
   /** Takes the colour of the text. */
   tint?: true;
 }
@@ -28,13 +29,14 @@ export async function loadCatalog() {
   );
   const items = await query<{
     id: string;
+    pack: string;
     kind: EmojiRef["kind"];
     emoji: string;
     tint: boolean;
     is_emoji: boolean;
     gone: boolean;
   }>(
-    `SELECT s.id, s.kind, s.emoji, s.tint, p.emoji AS is_emoji, p.withdrawn_at IS NOT NULL AS gone
+    `SELECT s.id, s.pack, s.kind, s.emoji, s.tint, p.emoji AS is_emoji, p.withdrawn_at IS NOT NULL AS gone
        FROM stickers s JOIN sticker_packs p ON p.name = s.pack
       WHERE p.emoji OR p.withdrawn_at IS NOT NULL`,
   );
@@ -47,6 +49,7 @@ export async function loadCatalog() {
         i.id,
         {
           id: i.id,
+          pack: i.pack,
           kind: i.kind,
           emoji: i.emoji,
           ...(i.tint ? { tint: true as const } : {}),

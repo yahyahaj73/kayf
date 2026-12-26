@@ -2,9 +2,11 @@ import { useCallback, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Redirect, useFocusEffect } from 'expo-router';
-import { AdminUser, MemberStatus, adminApi } from '@/api/endpoints';
+import { AdminUser, MemberStatus, adminApi, libraryApi } from '@/api/endpoints';
 import { useAuth } from '@/auth/AuthProvider';
 import { Avatar } from '@/components/Avatar';
+import { VerifiedName } from '@/components/VerifiedName';
+import { BadgeSheet } from '@/components/admin/BadgeSheet';
 import { DeviceRefs } from '@/components/admin/DeviceRefs';
 import { TempPasswordSheet } from '@/components/admin/TempPasswordSheet';
 import { Button } from '@/components/Button';
@@ -39,6 +41,7 @@ export default function AdminScreen() {
   const [loading, setLoading] = useState(false);
   const [q, setQ] = useState('');
   const [tempFor, setTempFor] = useState<AdminUser | null>(null);
+  const [badgeFor, setBadgeFor] = useState<AdminUser | null>(null);
   const [twoStepFor, setTwoStepFor] = useState<AdminUser | null>(null);
 
   const load = useCallback(async () => {
@@ -95,6 +98,7 @@ export default function AdminScreen() {
     const choices: Choice<string>[] =
       user.status === 'active'
         ? [
+            { label: user.badge ? 'علامة التوثيق' : 'توثيق الحساب', value: 'badge' },
             { label: 'كلمة مرور مؤقتة', value: 'temp' },
             { label: 'كلمة إضافية بديلة (التحقق بخطوتين)', value: 'twostep' },
             { label: 'إيقاف الحساب', value: 'suspend', destructive: true },
@@ -105,6 +109,7 @@ export default function AdminScreen() {
             { label: 'حذف الحساب', value: 'delete', destructive: true },
           ];
     const choice = await confirm(user.displayName, `@${user.username}`, choices);
+    if (choice === 'badge') return setBadgeFor(user);
     if (choice === 'temp') return setTempFor(user);
     if (choice === 'twostep') return setTwoStepFor(user);
     if (choice === 'suspend') return run(() => adminApi.suspend(user.id));
@@ -156,7 +161,7 @@ export default function AdminScreen() {
             <View style={styles.row}>
               <Avatar name={item.displayName} />
               <View style={{ flex: 1 }}>
-                <Text style={styles.name}>{item.displayName}</Text>
+                <VerifiedName name={item.displayName} badge={item.badge} style={styles.name} />
                 <Text style={styles.username}>@{item.username}</Text>
                 <Text style={styles.meta}>
                   {statusLabel[item.status]} · {formatDate(item.createdAt)}
@@ -185,6 +190,15 @@ export default function AdminScreen() {
             )}
           </View>
         )}
+      />
+      <BadgeSheet
+        user={badgeFor}
+        onClose={() => setBadgeFor(null)}
+        onSave={(verified, emoji) => {
+          const id = badgeFor!.id;
+          setBadgeFor(null);
+          void run(() => libraryApi.badge(id, verified, emoji));
+        }}
       />
       <TempPasswordSheet user={tempFor} onClose={() => setTempFor(null)} />
       <TempPasswordSheet user={twoStepFor} onClose={() => setTwoStepFor(null)} twoStep />

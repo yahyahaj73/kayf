@@ -26,6 +26,8 @@ export interface MessageContext {
   /** The friend has read up to this time. */
   peerReadAt: number;
   files: CloudFiles;
+  /** Withdrawn by the administration. */
+  gone: (stickerId: string) => boolean;
 }
 
 /** A message of the server as the screens show it. */
@@ -38,7 +40,7 @@ export function toMessage(m: CloudMessage, ctx: MessageContext): ChatMessage {
     sid: m.id,
     peer: ctx.peer,
     mine,
-    kind: m.kind,
+    kind: m.sticker && ctx.gone(m.sticker.id) ? 'text' : m.kind,
     text: m.kind === 'system' ? systemText(m.system ?? '', mine) : (m.text ?? ''),
     at: m.at,
     status: mine ? (m.at <= ctx.peerReadAt ? 'read' : 'sent') : undefined,
@@ -82,7 +84,9 @@ export function toMessage(m: CloudMessage, ctx: MessageContext): ChatMessage {
     contact: m.contact,
     place: m.place,
     list: m.list,
-    sticker: m.sticker,
+    sticker: m.sticker && ctx.gone(m.sticker.id) ? undefined : m.sticker,
+    emojis: m.emojis?.filter((e) => !ctx.gone(e.id)),
+    reactions: m.reactions?.map((r) => (r.ref && ctx.gone(r.ref.id) ? { ...r, ref: undefined } : r)),
   };
 }
 
@@ -95,6 +99,7 @@ export function outMessage(o: OutItem): ChatMessage {
     kind: o.file ? 'file' : (o.shown?.kind ?? 'text'),
     text: o.text ?? o.shown?.text ?? '',
     ...o.shown?.body,
+    emojis: o.emojis,
     reply: o.reply,
     at: o.at,
     status: o.failed ? 'failed' : 'pending',

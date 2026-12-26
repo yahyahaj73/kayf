@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Conversation } from '@/chat/engine';
 import { Avatar } from '@/components/Avatar';
+import { VerifiedName } from '@/components/VerifiedName';
 import { SavedAvatar } from '@/components/SavedAvatar';
 import { timeLabel } from '@/lib/time';
 import { colors, radius, spacing } from '@/theme';
@@ -43,9 +44,7 @@ export function ChatRow({
       <View style={{ flex: 1, gap: 4 }}>
         <View style={styles.line}>
           <View style={styles.preview}>
-            <Text style={styles.name} numberOfLines={1}>
-              {chat.name}
-            </Text>
+            <VerifiedName name={chat.name} badge={chat.badge} style={styles.name} />
             {chat.locked ? <Ionicons name="lock-closed" size={14} color={colors.textFaint} /> : null}
             {chat.muted ? <Ionicons name="notifications-off" size={14} color={colors.textFaint} /> : null}
           </View>

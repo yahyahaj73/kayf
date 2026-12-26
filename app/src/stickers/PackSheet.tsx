@@ -5,6 +5,7 @@ import { Button } from '@/components/Button';
 import { useStickers } from '@/chat/ChatProvider';
 import type { Sticker, StickerPack } from '@/chat/kinds';
 import { notice } from '@/lib/confirm';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radius, spacing } from '@/theme';
 import { StickerView } from './StickerView';
 
@@ -21,14 +22,20 @@ export function PackSheet({
 }) {
   const store = useStickers();
   const [pack, setPack] = useState<StickerPack | null>(null);
+  const [offered, setOffered] = useState(false);
   const [busy, setBusy] = useState(false);
+  const { bottom } = useSafeAreaInsets();
   useEffect(() => {
     setPack(null);
     if (!name) return;
     let live = true;
     stickersApi
       .pack(name)
-      .then((r) => live && setPack(r.pack))
+      .then((r) => {
+        if (!live) return;
+        setPack(r.pack);
+        setOffered(r.offered !== false);
+      })
       .catch(() => {
         if (!live) return;
         onClose();
@@ -57,7 +64,7 @@ export function PackSheet({
   return (
     <Modal visible={!!name} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="إغلاق" />
-      <View style={styles.sheet}>
+      <View style={[styles.sheet, { paddingBottom: spacing.lg + bottom }]}>
         {pack ? (
           <>
             <Text style={styles.title}>{pack.title}</Text>
@@ -65,25 +72,27 @@ export function PackSheet({
               {pack.stickers.map((s) => (
                 <Pressable
                   key={s.id}
-                  disabled={!onSend}
+                  disabled={!onSend || pack.emoji}
                   onPress={() => {
                     onClose();
                     onSend?.(s);
                   }}
                   style={({ pressed }) => pressed && { opacity: 0.5 }}
                   accessibilityRole="button"
-                  accessibilityLabel={`إرسال ملصق ${s.emoji}`}
+                  accessibilityLabel={onSend ? `إرسال ملصق ${s.emoji}` : s.emoji}
                 >
-                  <StickerView s={s} size={68} still />
+                  <StickerView s={s} size={pack.emoji ? 42 : 68} still />
                 </Pressable>
               ))}
             </ScrollView>
-            <Button
-              title={mine ? 'إزالة الحزمة' : `إضافة الحزمة (${pack.stickers.length})`}
-              variant={mine ? 'danger' : undefined}
-              onPress={change}
-              disabled={busy}
-            />
+            {mine || offered ? (
+              <Button
+                title={mine ? 'إزالة الحزمة' : `إضافة الحزمة (${pack.stickers.length})`}
+                variant={mine ? 'danger' : undefined}
+                onPress={change}
+                disabled={busy}
+              />
+            ) : null}
           </>
         ) : (
           <ActivityIndicator color={colors.primaryLight} style={{ padding: spacing.xl }} />

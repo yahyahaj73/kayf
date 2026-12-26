@@ -1,4 +1,4 @@
-import { socialApi } from '@/api/endpoints';
+import { Badge, socialApi } from '@/api/endpoints';
 import { KV } from '../kv';
 
 export interface FriendInfo {
@@ -12,6 +12,8 @@ export interface FriendInfo {
   color?: string | null;
   avatarV?: number | null;
   coverV?: number | null;
+  /** «موثّق». */
+  badge?: Badge | null;
 }
 
 const KEY = 'friends:v1';
@@ -78,6 +80,7 @@ export class FriendDirectory {
           color: f.color ?? null,
           avatarV: f.avatarV ?? null,
           coverV: f.coverV ?? null,
+          badge: f.badge ?? null,
         });
       }
       // Deleted accounts: keep the name I knew, mark the chat read-only.

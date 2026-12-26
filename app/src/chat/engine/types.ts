@@ -1,3 +1,4 @@
+import type { Badge } from '@/api/endpoints';
 import type { Kinds, ReplyPreview } from '../kinds';
 import type { FileInfo, FileState } from '../media/types';
 
@@ -50,6 +51,7 @@ export interface CallRecord {
 }
 
 export interface Conversation {
+  badge?: Badge | null;
   peer: string;
   name: string;
   username: string;

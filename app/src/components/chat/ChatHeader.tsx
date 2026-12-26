@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useChatEngine, usePresence } from '@/chat/ChatProvider';
 import { Avatar } from '@/components/Avatar';
+import { VerifiedName } from '@/components/VerifiedName';
 import { SavedAvatar } from '@/components/SavedAvatar';
 import { presenceText } from '@/lib/presence-text';
 import { colors, spacing } from '@/theme';
@@ -34,9 +35,7 @@ export function ChatHeader({ peer, name, typing }: { peer: string; name: string;
       >
         {saved ? <SavedAvatar size={40} /> : <Avatar name={name} size={40} id={peer} v={f?.avatarV} color={f?.color} />}
         <View style={{ flex: 1 }}>
-          <Text style={styles.name} numberOfLines={1}>
-            {name}
-          </Text>
+          <VerifiedName name={name} badge={f?.badge} style={styles.name} moving />
           <Text style={[styles.sub, highlight && { color: colors.primaryLight }]} numberOfLines={1}>
             {saved ? 'ما يشوفها إلا أنت' : status}
           </Text>

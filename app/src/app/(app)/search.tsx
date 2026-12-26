@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ApiError } from '@/api/client';
 import { PublicUser, Relation, socialApi } from '@/api/endpoints';
+import { VerifiedName } from '@/components/VerifiedName';
 import { Avatar } from '@/components/Avatar';
 import { Button } from '@/components/Button';
 import { FormError } from '@/components/FormError';
@@ -96,7 +97,7 @@ export default function SearchScreen() {
         {result && (
           <View style={styles.card}>
             <Avatar name={result.displayName} size={64} id={result.id} v={result.avatarV} color={result.color} />
-            <Text style={styles.name}>{result.displayName}</Text>
+            <VerifiedName name={result.displayName} badge={result.badge} style={styles.name} size={22} moving />
             <Text style={styles.username}>@{result.username}</Text>
             <Button
               title={relationLabel[result.relation]}

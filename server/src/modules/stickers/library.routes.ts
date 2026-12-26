@@ -13,6 +13,7 @@ import {
   requireOwner,
   requirePasswordSet,
 } from "../../middleware/auth";
+import { notifyAll } from "../chat/chat.realtime";
 import { emojiRef, loadCatalog } from "./catalog";
 import { fetchPack, packName } from "./telegram";
 
@@ -170,6 +171,7 @@ libraryRouter.patch(
       [name, c.label ?? null, c.published ?? null],
     );
     if (!r) throw notFound("PACK_NOT_FOUND");
+    notifyAll({ type: "library" });
     res.json({ packs: await library() });
   }),
 );
@@ -202,6 +204,7 @@ libraryRouter.post(
       );
     });
     await loadCatalog();
+    notifyAll({ type: "library" });
     res.json({ packs: await library() });
   }),
 );
@@ -230,6 +233,7 @@ badgeRouter.put(
     );
     if (!r) throw notFound("USER_NOT_FOUND");
     await loadCatalog();
+    notifyAll({ type: "library" });
     res.json({ ok: true });
   }),
 );

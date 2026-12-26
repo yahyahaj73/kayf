@@ -1,8 +1,8 @@
 import { useRemoteFile } from '@/api/useRemoteFile';
-import type { Sticker } from '@/chat/kinds';
+import type { Drawn } from './StickerView';
 
 /** A video sticker in the browser. */
-export function Clip({ s, size, still, onReady }: { s: Sticker; size: number; still?: boolean; onReady: () => void }) {
+export function Clip({ s, size, still, onReady }: { s: Drawn; size: number; still?: boolean; onReady: () => void }) {
   const uri = useRemoteFile(
     `/api/stickers/${s.id}/file${still ? '?still=1' : ''}`,
     `st-${s.id}${still ? '-still' : ''}`,

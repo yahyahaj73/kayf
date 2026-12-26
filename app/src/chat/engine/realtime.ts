@@ -10,6 +10,8 @@ export type LiveEvent =
   | { type: 'presence'; user: string }
   /** Friends or friend requests changed. */
   | { type: 'friends' }
+  /** The sticker library or a «توثيق» changed. */
+  | { type: 'library' }
   /** Cloud chats: something changed in a chat (new message, read, deleted…). */
   | { type: 'chat'; peer: string; ev: string; data?: unknown }
   /** Group calls: ringing, who is in, ended. */

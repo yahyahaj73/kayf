@@ -1,5 +1,6 @@
-import { ComponentProps } from 'react';
+import { ComponentProps, ReactNode } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { alignRight, colors, radius, spacing } from '@/theme';
 
@@ -15,21 +16,26 @@ export interface SheetOption {
 export function Sheet({
   visible,
   title,
+  header,
   options,
   onPick,
   onClose,
 }: {
   visible: boolean;
   title?: string;
+  /** Over the choices. */
+  header?: ReactNode;
   options: SheetOption[];
   onPick: (key: string) => void;
   onClose: () => void;
 }) {
+  const { bottom } = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="إغلاق" />
-      <View style={styles.sheet}>
+      <View style={[styles.sheet, { paddingBottom: spacing.xl + bottom }]}>
         {title ? <Text style={styles.title}>{title}</Text> : null}
+        {header}
         {options.map((o) => (
           <Pressable
             key={o.key}

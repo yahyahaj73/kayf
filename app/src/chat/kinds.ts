@@ -1,4 +1,5 @@
 import type { CloudFileRef } from '@/api/endpoints';
+import type { EmojiRef, TextEmoji } from '@/emoji/entities';
 
 /** What a message carries besides text and files (the same shape as the server's). */
 
@@ -27,10 +28,21 @@ export interface Sticker {
   kind: 'static' | 'animated' | 'video';
   width: number;
   height: number;
+  /** An emoji that takes the colour of the text. */
+  tint?: boolean;
+}
+export interface SuggestedPack {
+  name: string;
+  title: string;
+  emoji: boolean;
+  count: number;
+  preview: Sticker[];
 }
 export interface StickerPack {
   name: string;
   title: string;
+  /** «إيموجي مميز», not stickers. */
+  emoji?: boolean;
   stickers: Sticker[];
 }
 /** The message an answer answers. */
@@ -47,6 +59,15 @@ export interface Kinds {
   place?: Place;
   list?: Checklist;
   sticker?: Sticker;
+  /** «الإيموجي المميز» in the words. */
+  emojis?: TextEmoji[];
+  /** «التفاعل»: one per person. */
+  reactions?: Reaction[];
+}
+export interface Reaction {
+  user: string;
+  e: string;
+  ref?: EmojiRef;
 }
 /** What is sent for each kind. */
 export interface KindInput {

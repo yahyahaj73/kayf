@@ -6,6 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Friend, MuteChoice, socialApi } from '@/api/endpoints';
 import { useChatEngine, usePresence } from '@/chat/ChatProvider';
 import { useStartCall } from '@/calls/start';
+import { VerifiedName } from '@/components/VerifiedName';
 import { Avatar } from '@/components/Avatar';
 import { Button } from '@/components/Button';
 import { ChatMenuButton } from '@/components/chat/ChatMenu';
@@ -128,7 +129,7 @@ export default function FriendProfile() {
             />
           )}
           <Avatar name={friend.displayName} size={96} id={peer} v={friend.avatarV} color={friend.color} />
-          <Text style={styles.name}>{friend.displayName}</Text>
+          <VerifiedName name={friend.displayName} badge={friend.badge} style={styles.name} size={26} moving />
           <Text style={styles.status}>{presenceText(presence) ?? ''}</Text>
           <View style={styles.actions}>
             {action('chatbubble', 'مراسلة', () => router.push(`/chat/${peer}`))}

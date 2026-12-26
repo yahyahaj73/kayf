@@ -1,6 +1,7 @@
 import { deviceName } from '@/lib/device-info';
 import { Platform } from 'react-native';
-import type { KindInput, Kinds, ReplyPreview, StickerPack } from '@/chat/kinds';
+import type { KindInput, Kinds, ReplyPreview, Sticker, StickerPack, SuggestedPack } from '@/chat/kinds';
+import type { EmojiRef, TextEmoji } from '@/emoji/entities';
 import { api, PhotoVisibility, Session, SelfUser } from './client';
 
 export interface PublicUser {
@@ -11,6 +12,11 @@ export interface PublicUser {
   color?: string | null;
   avatarV?: number | null;
   coverV?: number | null;
+  /** «موثّق»: given by the administration; its emoji, or our own mark. */
+  badge?: Badge | null;
+}
+export interface Badge {
+  emoji?: EmojiRef;
 }
 
 /** A friend as I see them: `displayName` is the name I gave them, if any. */
@@ -77,6 +83,7 @@ export interface AdminUser {
   createdAt: string;
   approvedAt: string | null;
   locked: boolean;
+  badge?: Badge | null;
   /** Reference numbers, one per phone (the last used first). */
   devices?: AdminDevice[];
 }
@@ -539,6 +546,7 @@ export const cloudApi = {
     body: {
       clientId: string;
       text?: string;
+      emojis?: TextEmoji[];
       file?: CloudFileRef;
       storyReply?: boolean;
       forwardOf?: string;
@@ -560,8 +568,10 @@ export const cloudApi = {
     api<{ ok: true }>(`/api/c/chats/${enc(peer)}/capture`, { method: 'POST', body: { what, story } }),
   deleteMessage: (id: string, all: boolean) =>
     api<{ ok: true }>(`/api/c/messages/${enc(id)}?all=${all ? 1 : 0}`, { method: 'DELETE' }),
-  editMessage: (id: string, text: string) =>
-    api<{ message: CloudMessage }>(`/api/c/messages/${enc(id)}`, { method: 'PUT', body: { text } }),
+  editMessage: (id: string, text: string, emojis?: TextEmoji[]) =>
+    api<{ message: CloudMessage }>(`/api/c/messages/${enc(id)}`, { method: 'PUT', body: { text, emojis } }),
+  react: (id: string, reaction: { e: string } | { id: string } | null) =>
+    api<{ message: CloudMessage }>(`/api/c/messages/${enc(id)}/reaction`, { method: 'PUT', body: { reaction } }),
   changeList: (id: string, change: { item: string; done: boolean } | { add: string }) =>
     api<{ ok: true }>(`/api/c/messages/${enc(id)}/list`, { method: 'POST', body: change }),
   stopLive: (id: string) => api<{ ok: true }>(`/api/c/messages/${enc(id)}/live/stop`, { method: 'POST' }),
@@ -599,12 +609,39 @@ export const cloudApi = {
 };
 
 export const stickersApi = {
-  mine: () => api<{ packs: StickerPack[]; canImport: boolean }>('/api/stickers'),
-  pack: (name: string) => api<{ pack: StickerPack; mine: boolean }>(`/api/stickers/packs/${enc(name)}`),
-  /** A `t.me/addstickers/…` link. */
-  import: (link: string) => api<{ pack: StickerPack }>('/api/stickers/import', { method: 'POST', body: { link } }),
+  mine: () => api<{ packs: StickerPack[]; suggested?: SuggestedPack[]; gone?: string[] }>('/api/stickers'),
+  pack: (name: string) =>
+    api<{ pack: StickerPack; mine: boolean; offered?: boolean }>(`/api/stickers/packs/${enc(name)}`),
   add: (name: string) => api<{ ok: true }>(`/api/stickers/packs/${enc(name)}`, { method: 'PUT' }),
   remove: (name: string) => api<{ ok: true }>(`/api/stickers/packs/${enc(name)}`, { method: 'DELETE' }),
+};
+
+/** «مكتبة الملصقات والإيموجي» (owner). */
+export interface LibraryPack {
+  name: string;
+  label: string;
+  /** On Telegram (only the owner sees them). */
+  title: string;
+  link: string;
+  emoji: boolean;
+  published: boolean;
+  withdrawn: boolean;
+  count: number;
+  bytes: number;
+  users: number;
+  preview: Sticker[];
+}
+type Library = { packs: LibraryPack[]; canImport?: boolean };
+export const libraryApi = {
+  list: () => api<Library>('/api/admin/stickers'),
+  import: (link: string, label: string) =>
+    api<Library & { name: string }>('/api/admin/stickers/import', { method: 'POST', body: { link, label } }),
+  change: (name: string, body: { label?: string; published?: boolean }) =>
+    api<Library>(`/api/admin/stickers/${enc(name)}`, { method: 'PATCH', body }),
+  order: (names: string[]) => api<Library>('/api/admin/stickers/order', { method: 'PUT', body: { names } }),
+  withdraw: (name: string) => api<Library>(`/api/admin/stickers/${enc(name)}/withdraw`, { method: 'POST' }),
+  badge: (userId: string, verified: boolean, emoji: string | null) =>
+    api<{ ok: true }>(`/api/admin/users/${enc(userId)}/badge`, { method: 'PUT', body: { verified, emoji } }),
 };
 
 // ---------- «الخصوصية والأمان» ----------

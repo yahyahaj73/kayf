@@ -5,6 +5,7 @@ import { Friend, socialApi } from '@/api/endpoints';
 import { useChatEngine } from '@/chat/ChatProvider';
 import { SAVED_NAME } from '@/chat/kinds';
 import { Avatar } from '@/components/Avatar';
+import { VerifiedName } from '@/components/VerifiedName';
 import { SavedAvatar } from '@/components/SavedAvatar';
 import { Button } from '@/components/Button';
 import { alignRight, colors, radius, spacing } from '@/theme';
@@ -115,9 +116,12 @@ export function ForwardSheet({
                 accessibilityLabel={item.displayName}
               >
                 <Avatar name={item.displayName} size={40} id={item.id} v={item.avatarV} color={item.color} />
-                <Text style={styles.name} numberOfLines={1}>
-                  {item.displayName}
-                </Text>
+                <VerifiedName
+                  name={item.displayName}
+                  badge={item.badge}
+                  style={styles.name}
+                  containerStyle={{ flex: 1 }}
+                />
                 <Ionicons
                   name={on ? 'checkmark-circle' : 'ellipse-outline'}
                   size={26}

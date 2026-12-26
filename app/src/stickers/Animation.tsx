@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import LottieView from 'lottie-react-native';
-import { remoteText } from '@/api/remote-file';
+import { lottieJson } from './lottie-json';
 
 type Json = React.ComponentProps<typeof LottieView>['source'];
 
@@ -10,24 +10,24 @@ export function Animation({
   name,
   size,
   still,
+  tint,
   onReady,
 }: {
   path: string;
   name: string;
   size: number;
   still?: boolean;
+  tint?: boolean;
   onReady: () => void;
 }) {
   const [json, setJson] = useState<Json | null>(null);
   useEffect(() => {
     let live = true;
-    void remoteText(path, name)
-      .then((t) => live && t && setJson(JSON.parse(t) as Json))
-      .catch(() => undefined);
+    void lottieJson(path, name, !!tint).then((j) => live && j && setJson(j as Json));
     return () => {
       live = false;
     };
-  }, [path, name]);
+  }, [path, name, tint]);
   if (!json) return null;
   return (
     <LottieView

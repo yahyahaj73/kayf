@@ -5,6 +5,7 @@ import { AboutRow } from '@/accounts/HiddenAccounts';
 import { adminApi } from '@/api/endpoints';
 import { useAuth } from '@/auth/AuthProvider';
 import { SAVED_NAME } from '@/chat/kinds';
+import { VerifiedName } from '@/components/VerifiedName';
 import { Avatar } from '@/components/Avatar';
 import { Button } from '@/components/Button';
 import { ListRow, Section } from '@/components/ListRow';
@@ -49,7 +50,7 @@ export default function SettingsScreen() {
         <View style={styles.profile}>
           <Avatar name={user.displayName} size={72} id={user.id} v={user.avatarV} color={user.color} />
           <View style={{ flex: 1 }}>
-            <Text style={styles.name}>{user.displayName}</Text>
+            <VerifiedName name={user.displayName} badge={user.badge} style={styles.name} size={20} moving />
             <Text style={styles.username}>@{user.username}</Text>
           </View>
         </View>
@@ -102,6 +103,13 @@ export default function SettingsScreen() {
               icon="shield"
               iconColor={colors.warning}
               onPress={() => router.push('/owner/backup')}
+            />
+            <ListRow
+              title="الملصقات والإيموجي"
+              subtitle="حزمك اللي تطلع للأعضاء كاقتراحات"
+              icon="happy"
+              iconColor={colors.warning}
+              onPress={() => router.push('/sticker-library')}
             />
             <ListRow
               title="مكتبة الأصوات"

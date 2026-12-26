@@ -49,6 +49,8 @@ export type RealtimeEvent =
   | { type: "friends" }
   /** Cloud chats: something changed in the chat with `peer` (the app refetches or applies it). */
   | { type: "chat"; peer: string; ev: string; data?: unknown }
+  /** «مكتبة الملصقات والإيموجي» or a «توثيق» changed: ask again. */
+  | { type: "library" }
   /** Call signalling, relayed to every device of the account. */
   | { type: "call"; from: string; data: unknown }
   /** Group calls: ringing, who is in the room, ended. */
@@ -67,6 +69,11 @@ export function notify(userId: string, event: RealtimeEvent) {
   const frame = JSON.stringify(event);
   for (const ws of sockets)
     if (ws.readyState === WebSocket.OPEN) ws.send(frame);
+}
+
+/** To everybody whose app is open. */
+export function notifyAll(event: RealtimeEvent) {
+  for (const userId of online.keys()) notify(userId, event);
 }
 
 export const isOnline = (userId: string) => (online.get(userId)?.size ?? 0) > 0;

@@ -4,6 +4,7 @@ import { useFocusEffect } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { FriendRequest, socialApi } from '@/api/endpoints';
 import { useChatEngine, usePendingRequests } from '@/chat/ChatProvider';
+import { VerifiedName } from '@/components/VerifiedName';
 import { Avatar } from '@/components/Avatar';
 import { notice } from '@/lib/confirm';
 import { colors, radius, spacing } from '@/theme';
@@ -51,7 +52,7 @@ export function FriendRequests({ version }: { /** Changes when a request was sen
         <View key={r.id} style={styles.card}>
           <Avatar name={r.user.displayName} id={r.user.id} v={r.user.avatarV} color={r.user.color} />
           <View style={{ flex: 1 }}>
-            <Text style={styles.name}>{r.user.displayName}</Text>
+            <VerifiedName name={r.user.displayName} badge={r.user.badge} style={styles.name} />
             <Text style={styles.username}>@{r.user.username}</Text>
           </View>
           <Pressable
@@ -76,7 +77,7 @@ export function FriendRequests({ version }: { /** Changes when a request was sen
         <View key={r.id} style={styles.card}>
           <Avatar name={r.user.displayName} id={r.user.id} v={r.user.avatarV} color={r.user.color} />
           <View style={{ flex: 1 }}>
-            <Text style={styles.name}>{r.user.displayName}</Text>
+            <VerifiedName name={r.user.displayName} badge={r.user.badge} style={styles.name} />
             <Text style={styles.username}>بانتظار القبول</Text>
           </View>
           <Pressable onPress={() => act(() => socialApi.cancel(r.id))} hitSlop={8}>

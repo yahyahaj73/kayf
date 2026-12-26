@@ -27,6 +27,10 @@ import { useNoShare } from '@/security/useNoShare';
 import { chatLock } from '@/security/chat-lock';
 import { useAppActive } from '@/lib/useAppActive';
 import { useKeyboardInset } from '@/lib/useKeyboardInset';
+import { ReactionBar } from '@/components/chat/Reactions';
+import { PackSheet } from '@/stickers/PackSheet';
+import { clean, Draft } from '@/emoji/entities';
+import { MAX_TEXT } from '@/chat/engine/types';
 import { MessageBubble } from '@/components/chat/MessageBubble';
 import { Sheet, SheetOption } from '@/components/Sheet';
 import type { SavedSticker } from '@/sounds/store';
@@ -64,7 +68,8 @@ function Chat({ peer }: { peer: string }) {
   const [forwarding, setForwarding] = useState<string[] | null>(null);
   const [deleting, setDeleting] = useState<ChatMessage[] | null>(null);
   const [answer, setAnswer] = useState<ReplyPreview | null>(null);
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [editing, setEditing] = useState<({ id: string } & Draft) | null>(null);
+  const [emojiPack, setEmojiPack] = useState<string | null>(null);
   const [jumped, setJumped] = useState<string | null>(null);
   const settings = useChatSettings(peer);
   const wallpaper = useWallpaper(peer);
@@ -147,16 +152,17 @@ function Chat({ peer }: { peer: string }) {
     return answer;
   };
 
-  async function onText(text: string) {
+  async function onText(d: Draft) {
     if (!editing) {
-      void engine?.sendText(peer, text, false, takeAnswer());
+      void engine?.sendText(peer, d.text, false, takeAnswer(), d.emojis);
       return toBottom();
     }
-    const clean = text.trim();
-    if (!clean) return;
-    if (clean !== editing.text) {
+    const next = clean(d, MAX_TEXT);
+    if (!next.text) return;
+    const ids = (x: Draft) => x.emojis.map((e) => `${e.o}:${e.id}`).join();
+    if (next.text !== editing.text || ids(next) !== ids(editing)) {
       try {
-        await engine?.edit(peer, editing.id, clean);
+        await engine?.edit(peer, editing.id, next);
       } catch {
         return notice('ما انحفظ التعديل', OFFLINE);
       }
@@ -233,6 +239,8 @@ function Chat({ peer }: { peer: string }) {
 
   // ---------------------------------------------------------------- one message
 
+  const canReact = (m: ChatMessage) => !!m.sid && m.kind !== 'call' && !gone && !engine?.elsewhere;
+
   const menuOptions = (m: ChatMessage): SheetOption[] => [
     ...(engine?.replyTo(m) && !gone ? [{ key: 'reply', label: 'رد', icon: 'arrow-undo-outline' as const }] : []),
     ...(m.text && m.kind !== 'file' && m.kind !== 'sticker' && !settings.noShare
@@ -240,6 +248,7 @@ function Chat({ peer }: { peer: string }) {
       : []),
     ...(engine?.canForward(m) ? [{ key: 'forward', label: 'تحويل', icon: 'arrow-redo-outline' as const }] : []),
     ...(engine?.canEdit(m) && !gone ? [{ key: 'edit', label: 'تعديل', icon: 'pencil-outline' as const }] : []),
+    ...(m.emojis?.[0]?.pack ? [{ key: 'pack', label: 'حزمة الإيموجي', icon: 'happy-outline' as const }] : []),
     { key: 'select', label: 'تحديد', icon: 'checkmark-circle-outline' },
     { key: 'delete', label: 'حذف', icon: 'trash-outline', danger: true },
   ];
@@ -253,8 +262,9 @@ function Chat({ peer }: { peer: string }) {
     if (key === 'forward') setForwarding([m.id]);
     if (key === 'edit') {
       setAnswer(null);
-      setEditing({ id: m.id, text: m.text ?? '' });
+      setEditing({ id: m.id, text: m.text ?? '', emojis: m.emojis ?? [] });
     }
+    if (key === 'pack') setEmojiPack(m.emojis![0]!.pack!);
     if (key === 'select') sel.toggle(m.id);
     if (key === 'delete') setDeleting([m]);
   }
@@ -283,6 +293,12 @@ function Chat({ peer }: { peer: string }) {
         <ChatHeader peer={peer} name={name} typing={typing} />
       )}
 
+      {/* Held one message: the reactions too. */}
+      {chosen.length === 1 && canReact(chosen[0]!) ? (
+        <View style={styles.reactions}>
+          <ReactionBar m={chosen[0]!} onDone={clear} />
+        </View>
+      ) : null}
       <KeyboardAvoidingView
         style={{ flex: 1, paddingBottom: keyboardInset }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -379,7 +395,7 @@ function Chat({ peer }: { peer: string }) {
             ) : null}
             <Composer
               editing={editing}
-              onText={(t) => void onText(t)}
+              onText={(d) => void onText(d)}
               onTyping={() => !engine?.isSaved(peer) && engine?.typing(peer)}
               onAttach={() => setSheet('attach')}
               onVoice={(p, once) => void send(p, once)}
@@ -407,7 +423,11 @@ function Chat({ peer }: { peer: string }) {
           toBottom();
         }}
       />
-      <QuickSheet visible={sheet === 'quick'} onClose={() => setSheet('none')} onSend={(t) => void onText(t)} />
+      <QuickSheet
+        visible={sheet === 'quick'}
+        onClose={() => setSheet('none')}
+        onSend={(text) => void onText({ text, emojis: [] })}
+      />
       <Sheet
         visible={!!pending}
         title={pending?.info.kind === 'voice' ? 'إرسال الرسالة الصوتية' : 'إرسال'}
@@ -424,10 +444,12 @@ function Chat({ peer }: { peer: string }) {
       />
       <Sheet
         visible={!!menuFor}
+        header={menuFor && canReact(menuFor) ? <ReactionBar m={menuFor} onDone={() => setMenuFor(null)} /> : null}
         options={menuFor ? menuOptions(menuFor) : []}
         onPick={(k) => menuFor && act(k, menuFor)}
         onClose={() => setMenuFor(null)}
       />
+      <PackSheet name={emojiPack} onClose={() => setEmojiPack(null)} />
       <DeleteMessages
         messages={deleting}
         name={name}
@@ -469,6 +491,7 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
   },
   goneText: { color: colors.textMuted, fontSize: 15 },
+  reactions: { paddingHorizontal: spacing.md, paddingVertical: 6 },
   safe: { flex: 1, backgroundColor: colors.background },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: radius.sm },
   rowOn: { backgroundColor: 'rgba(124,77,255,0.22)' },

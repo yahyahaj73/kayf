@@ -20,7 +20,8 @@ import { CloudFiles } from './files';
 import type { SavePlace } from '@/camera/save-place';
 import { CloudMemoryStore } from './memories';
 import { SharedWalls } from './walls';
-import { SAVED_NAME, KindInput, ReplyPreview } from '../kinds';
+import { SAVED_NAME, KindInput, Reaction, ReplyPreview } from '../kinds';
+import type { Draft, TextEmoji } from '@/emoji/entities';
 import { StickerStore } from '@/stickers/store';
 import { stopLive } from './live-share';
 import { Answer, Outbox, OutItem } from './outbox';
@@ -180,6 +181,7 @@ export class ChatEngine {
         void e.friends.refresh();
         void e.stories.refresh();
         void e.walls.refresh();
+        void e.stickers.refresh();
         void e.sync();
       } else if (s === 'background' && !e.inCall) {
         e.live.pause();
@@ -262,7 +264,12 @@ export class ChatEngine {
       this.presenceVersion.set(ev.user, (this.presenceVersion.get(ev.user) ?? 0) + 1);
       this.emit();
     } else if (ev.type === 'friends') void this.friends.refresh(true);
-    else if (ev.type === 'typing') {
+    else if (ev.type === 'library') {
+      // A pack came, changed or was withdrawn; or somebody was verified.
+      this.opened.clear();
+      void this.friends.refresh(true);
+      void this.stickers.refresh();
+    } else if (ev.type === 'typing') {
       this.typingUntil.set(ev.from, Date.now() + TYPING_SHOW_MS);
       this.emit();
       setTimeout(() => this.emit(), TYPING_SHOW_MS + 50);
@@ -465,7 +472,13 @@ export class ChatEngine {
   }
 
   private message(peer: string, m: CloudMessage) {
-    return toMessage(m, { me: this.userId, peer, peerReadAt: this.peerReadAt.get(peer) ?? 0, files: this.files });
+    return toMessage(m, {
+      me: this.userId,
+      peer,
+      peerReadAt: this.peerReadAt.get(peer) ?? 0,
+      files: this.files,
+      gone: (x) => this.stickers.isGone(x),
+    });
   }
 
   async conversations(): Promise<Conversation[]> {
@@ -478,6 +491,7 @@ export class ChatEngine {
         name: f?.name ?? '…',
         username: f?.username ?? '',
         deleted: f?.deleted,
+        badge: f?.badge,
         color: f?.color,
         avatarV: f?.avatarV,
         // A locked chat's words stay behind its lock.
@@ -521,6 +535,7 @@ export class ChatEngine {
         peer,
         name: f.name,
         username: f.username,
+        badge: f.badge,
         color: f.color,
         avatarV: f.avatarV,
         lastText: 'اضغط للمحادثة',
@@ -580,8 +595,8 @@ export class ChatEngine {
     return this.outbox.progress;
   }
 
-  sendText(peer: string, text: string, storyReply = false, reply?: Answer) {
-    return this.outbox.sendText(peer, text, storyReply, reply);
+  sendText(peer: string, text: string, storyReply = false, reply?: Answer, emojis?: TextEmoji[]) {
+    return this.outbox.sendText(peer, text, storyReply, reply, emojis);
   }
 
   sendFile(peer: string, picked: Picked, once = false, reply?: Answer) {
@@ -612,11 +627,26 @@ export class ChatEngine {
   }
 
   /** «تعديل». Throws when the server refuses or can't be reached. */
-  async edit(peer: string, id: string, text: string) {
+  async edit(peer: string, id: string, d: Draft) {
     const m = this.find(peer, id);
     if (!m) return;
-    const { message } = await cloudApi.editMessage(m.id, text);
+    const { message } = await cloudApi.editMessage(m.id, d.text, d.emojis);
     this.upsert(peer, message);
+  }
+
+  /** «التفاعل»: mine on this message (null = none). Shows at once, put back when it can't be saved. */
+  async react(peer: string, id: string, mine: Reaction | null) {
+    const m = this.find(peer, id);
+    if (!m) return;
+    const others = m.reactions?.filter((r) => r.user !== this.userId) ?? [];
+    this.upsert(peer, { ...m, reactions: mine ? [...others, mine] : others });
+    try {
+      const { message } = await cloudApi.react(m.id, mine && (mine.ref ? { id: mine.ref.id } : { e: mine.e }));
+      this.upsert(peer, message);
+    } catch (e) {
+      this.upsert(peer, m);
+      throw e;
+    }
   }
 
   /** «قائمة المهام»: shows at once, put back when it can't be saved. */

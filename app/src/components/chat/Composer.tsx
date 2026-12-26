@@ -15,8 +15,10 @@ import { Cut, useVoiceRecorder } from '@/chat/media/useVoiceRecorder';
 import { Picked } from '@/chat/media/types';
 import type { Sticker } from '@/chat/kinds';
 import type { SavedSticker } from '@/sounds/store';
-import { StickerPanel } from '@/stickers/StickerPanel';
-import { colors, radius, spacing } from '@/theme';
+import { EmojiPanel } from '@/emoji/EmojiPanel';
+import { EmojiText } from '@/emoji/EmojiText';
+import { Draft, EMPTY, erase, insert, retype } from '@/emoji/entities';
+import { alignRight, colors, radius, spacing } from '@/theme';
 import { HoldBar, LockedPanel, LockPill } from './VoiceRecordingBar';
 
 type Mode = 'voice' | 'video';
@@ -43,7 +45,7 @@ export function Composer({
   onMySticker,
   editing,
 }: {
-  onText: (text: string) => void;
+  onText: (d: Draft) => void;
   onTyping: () => void;
   onAttach: () => void;
   /** A finished voice message: send it (once = view once). */
@@ -54,24 +56,31 @@ export function Composer({
   onSticker: (s: Sticker) => void;
   onMySticker: (s: SavedSticker) => void;
   /** «تعديل»: the words being changed (the button saves instead of sending). */
-  editing?: { id: string; text: string } | null;
+  editing?: ({ id: string } & Draft) | null;
 }) {
-  const [text, setText] = useState('');
+  const [draft, setDraft] = useState<Draft>(EMPTY);
+  const { text } = draft;
   const [stickers, setStickers] = useState(false);
   const input = useRef<TextInputInstance>(null);
   // What was being written before «تعديل» comes back after it.
-  const kept = useRef('');
+  const kept = useRef<Draft>(EMPTY);
+  // Where the panel puts an emoji: the place of the cursor.
+  const cursor = useRef(0);
   const editId = editing?.id ?? null;
   useEffect(() => {
     if (!editId) return;
-    kept.current = '';
-    setText((t) => {
-      kept.current = t;
-      return editing!.text;
+    kept.current = EMPTY;
+    setDraft((d) => {
+      kept.current = d;
+      return { text: editing!.text, emojis: editing!.emojis };
     });
+    cursor.current = editing!.text.length;
     setStickers(false);
     input.current?.focus();
-    return () => setText(kept.current);
+    return () => {
+      setDraft(kept.current);
+      cursor.current = kept.current.text.length;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editId]);
   const [mode, setMode] = useState<Mode>('voice');
@@ -102,8 +111,10 @@ export function Composer({
   const hasText = text.trim().length > 0;
 
   function send() {
-    onText(text);
-    if (!editId) setText('');
+    onText(draft);
+    if (editId) return;
+    setDraft(EMPTY);
+    cursor.current = 0;
   }
 
   // The gesture handlers are made once; they call the latest versions through this ref.
@@ -197,6 +208,12 @@ export function Composer({
 
   return (
     <View style={styles.bar}>
+      {/* The input can only show plain emoji: this is how it will look. */}
+      {draft.emojis.length && !holding ? (
+        <View style={styles.look} accessibilityLabel="شكل الرسالة">
+          <EmojiText text={text} emojis={draft.emojis} style={styles.lookText} />
+        </View>
+      ) : null}
       {hasText ? (
         <Pressable onPress={send} style={styles.round} accessibilityLabel={editId ? 'حفظ التعديل' : 'إرسال'}>
           {editId ? (
@@ -225,8 +242,13 @@ export function Composer({
               ref={input}
               onFocus={() => setStickers(false)}
               value={text}
+              onSelectionChange={(e) => {
+                cursor.current = e.nativeEvent.selection.end;
+              }}
               onChangeText={(t) => {
-                setText(t);
+                // Written with the keyboard: the cursor's own event comes after it.
+                cursor.current = Math.max(0, cursor.current + t.length - text.length);
+                setDraft((d) => retype(d, t));
                 if (t) onTyping();
               }}
               placeholder="رسالة"
@@ -235,7 +257,7 @@ export function Composer({
               multiline
               maxLength={4000}
             />
-            {editId ? null : (
+            {
               <Pressable
                 onPress={() => {
                   if (!stickers) Keyboard.dismiss();
@@ -245,11 +267,11 @@ export function Composer({
                 hitSlop={8}
                 style={styles.smile}
                 accessibilityRole="button"
-                accessibilityLabel={stickers ? 'لوحة المفاتيح' : 'ملصقات'}
+                accessibilityLabel={stickers ? 'لوحة المفاتيح' : 'إيموجي وملصقات'}
               >
                 <Ionicons name={stickers ? 'keypad-outline' : 'happy-outline'} size={24} color={colors.textMuted} />
               </Pressable>
-            )}
+            }
           </View>
           {editId ? null : (
             <Pressable onPress={onAttach} hitSlop={8} style={styles.icon} accessibilityLabel="إرفاق">
@@ -264,7 +286,23 @@ export function Composer({
         </>
       )}
       {holding && <LockPill lift={drag.dy} />}
-      {stickers && !holding ? <StickerPanel onPick={onSticker} onMine={onMySticker} /> : null}
+      {stickers && !holding ? (
+        <EmojiPanel
+          onEmoji={(plain, ref) => {
+            const at = cursor.current;
+            cursor.current = at + plain.length;
+            setDraft((d) => insert(d, at, plain, ref));
+            onTyping();
+          }}
+          onErase={() => {
+            const r = erase(draft, cursor.current);
+            cursor.current = r.at;
+            setDraft(r.draft);
+          }}
+          onSticker={editId ? undefined : onSticker}
+          onMySticker={onMySticker}
+        />
+      ) : null}
       {hint ? <Text style={styles.hint}>{hint}</Text> : null}
       {voice.denied && (
         <Text style={styles.denied}>
@@ -294,6 +332,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
   },
+  look: {
+    width: '100%',
+    maxHeight: 96,
+    overflow: 'hidden',
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+  },
+  lookText: { color: colors.text, fontSize: 16, lineHeight: 26, textAlign: alignRight },
   smile: { height: 46, justifyContent: 'center', paddingHorizontal: 10 },
   input: {
     flex: 1,
