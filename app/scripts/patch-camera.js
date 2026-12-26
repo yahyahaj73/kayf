@@ -212,9 +212,14 @@ import androidx.camera.camera2.interop.Camera2Interop
   [
     // The flash mode reaches the camera only for the shot itself: while it was
     // set, some phones fired the light whenever the camera opened.
-    'flash off when the camera opens',
+    'flash off when the camera opens, best quality',
     '      .setFlashMode(currentFlashMode.mapToLens())\n',
-    '      .setFlashMode(ImageCapture.FLASH_MODE_OFF)\n',
+    // …and the phone's best processing instead of the fastest (CameraX's default):
+    // the frozen preview is on the screen meanwhile.
+    `      .setFlashMode(ImageCapture.FLASH_MODE_OFF)
+      .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+      .setJpegQuality(98)
+`,
   ],
   [
     'flash not sent when chosen',

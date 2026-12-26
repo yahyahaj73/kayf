@@ -2,6 +2,7 @@ import { ComponentProps, ReactNode, useCallback, useEffect, useMemo, useRef, use
 import { useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SharpImage } from '@/components/SharpImage';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -289,7 +290,6 @@ export function CapturedPreview({
     : [];
 
   const quiet = tool === 'text' || tool === 'draw' || tool === 'cut' || tool === 'crop';
-  const picture = { uri: shown ?? undefined };
 
   return (
     <View
@@ -306,17 +306,12 @@ export function CapturedPreview({
                 source={{ uri: captured.preview }}
                 style={StyleSheet.absoluteFill}
                 resizeMode="cover"
+                resizeMethod="none"
                 fadeDuration={0}
               />
             ) : null}
             {shown && shown !== captured.preview ? (
-              <Image
-                source={picture}
-                style={StyleSheet.absoluteFill}
-                resizeMode="cover"
-                resizeMethod="resize"
-                fadeDuration={0}
-              />
+              <SharpImage uri={shown} style={StyleSheet.absoluteFill} resizeMode="cover" fadeDuration={0} />
             ) : null}
           </>
         )}

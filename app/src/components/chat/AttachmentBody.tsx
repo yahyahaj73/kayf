@@ -79,7 +79,13 @@ export function AttachmentBody({ m, onLongPress }: { m: ChatMessage; onLongPress
         style={[styles.media, { width: w, height: h }, f.kind === 'videonote' && { borderRadius: 100 }]}
       >
         {uri && f.kind === 'image' ? (
-          <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" resizeMethod="resize" />
+          <Image
+            source={{ uri }}
+            style={StyleSheet.absoluteFill}
+            resizeMode="cover"
+            resizeMethod="resize"
+            resizeMultiplier={1.5}
+          />
         ) : null}
         {f.kind !== 'image' && m.local ? <Ionicons name="play-circle" size={56} color="rgba(255,255,255,0.9)" /> : null}
         {!m.local && !busy ? (

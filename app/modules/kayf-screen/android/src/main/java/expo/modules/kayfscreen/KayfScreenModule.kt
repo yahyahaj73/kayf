@@ -128,7 +128,7 @@ class KayfScreenModule : Module() {
             Bitmap.createBitmap(seen, (seen.width - w) / 2, (seen.height - h) / 2, w, h, m, true)
           }
           val file = File(dir, "${UUID.randomUUID()}.jpg")
-          FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+          FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
           promise.resolve(
             mapOf("uri" to Uri.fromFile(file).toString(), "width" to bitmap.width, "height" to bitmap.height)
           )

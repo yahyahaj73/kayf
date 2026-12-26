@@ -44,7 +44,7 @@ export function ManyPreview({
         source={{ uri: shots[now]?.preview }}
         style={StyleSheet.absoluteFill}
         resizeMode="cover"
-        resizeMethod="resize"
+        resizeMethod="none"
         fadeDuration={0}
       />
       <View

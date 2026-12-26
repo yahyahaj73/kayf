@@ -1,10 +1,10 @@
+import { SharpImage } from '@/components/SharpImage';
 import { SAVE_PLACE_LABEL, savePlace, saveShot } from '@/camera/save-place';
 import { galleryText } from '@/chat/gallery';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -199,7 +199,7 @@ export default function StoryViewer() {
       ) : story.kind === 'video' ? (
         <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} />
       ) : (
-        <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+        <SharpImage uri={uri} style={StyleSheet.absoluteFill} resizeMode="cover" />
       )}
 
       {/* Soft shadows so the bars, name and buttons read on any photo. */}

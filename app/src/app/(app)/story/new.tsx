@@ -1,6 +1,7 @@
+import { SharpImage } from '@/components/SharpImage';
 import { MAX_FILE_TEXT } from '@/chat/media/types';
 import { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, Stack } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -80,7 +81,7 @@ export default function NewStory() {
             {media.kind === 'video' ? (
               <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} />
             ) : media.preview ? (
-              <Image source={{ uri: media.preview }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+              <SharpImage uri={media.preview} style={StyleSheet.absoluteFill} resizeMode="cover" />
             ) : null}
           </View>
         ) : (

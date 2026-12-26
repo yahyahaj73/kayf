@@ -103,7 +103,14 @@ function Viewer() {
         ) : m.fileState === 'viewed' ? (
           <Text style={styles.gone}>تم عرض هذه الرسالة</Text>
         ) : kind === 'image' ? (
-          <Image source={{ uri: uri! }} style={styles.full} resizeMode="contain" />
+          <Image
+            source={{ uri: uri! }}
+            style={styles.full}
+            resizeMode="contain"
+            resizeMethod="resize"
+            // Never decoded smaller than it is drawn.
+            resizeMultiplier={1.5}
+          />
         ) : kind === 'voice' || kind === 'audio' ? (
           <VoicePlayer m={m} />
         ) : (
