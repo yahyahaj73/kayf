@@ -196,6 +196,7 @@ const fromAlice = evReqs.find((x) => x.user.username === alice.username);
 await json('POST', `/api/friends/requests/${fromAlice.id}/accept`, { token: eve.token });
 await wait(500);
 last = logged().at(-1);
+check('a request opens the requests screen, an acceptance doesn’t', logged().at(-2)?.open === 'requests' && !last?.open, logged().slice(-2));
 check('acceptance notifies the asker («… قبل طلب صداقتك»)', logged().length === before + 3 && /قبل طلب صداقتك/.test(last?.body ?? ''), logged());
 
 // Builds that draw calls themselves: a data push with a one-time decline secret.
@@ -207,6 +208,10 @@ check('acceptance notifies the asker («… قبل طلب صداقتك»)', logg
   await wait(500);
   const ring = logged().slice(mark).find((x) => x.ring?.kayf === 'call')?.ring;
   check('the call push names the call, never the SDP', ring?.kayf_id === 'nativecall1' && ring.kayf_video === '1' && !JSON.stringify(ring).includes('v=0'), ring);
+  let g = await json('POST', '/api/calls/ringing', { body: { callId: 'nativecall1', token: `${bob.id}.AAAA` } });
+  check('«it rings» needs the secret of this ring', g.status === 404, g);
+  g = await json('POST', '/api/calls/ringing', { body: { callId: 'nativecall1', token: ring.kayf_decline } });
+  check('the closed app says «it rings» without signing in', g.status === 200, g);
   let d = await json('POST', '/api/calls/decline', { body: { callId: 'nativecall1', token: `${bob.id}.AAAA` } });
   check('a wrong decline secret does nothing', d.status === 404, d);
   d = await json('GET', '/api/calls/pending', { token: bob.token });

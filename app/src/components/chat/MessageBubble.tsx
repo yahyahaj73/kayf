@@ -9,6 +9,7 @@ import { AttachmentBody } from './AttachmentBody';
 import { ContactCardView } from './kinds/ContactCardView';
 import { ListCard } from './kinds/ListCard';
 import { PlaceCard } from './kinds/PlaceCard';
+import type { Sticker } from '@/chat/kinds';
 import { StickerBubble } from './kinds/StickerBubble';
 import { ReplyInBubble } from './ReplyStrip';
 import { StatusTicks } from './StatusTicks';
@@ -20,6 +21,7 @@ export function MessageBubble({
   onPress,
   onLongPress,
   onReplyPress,
+  onSticker,
   highlight,
 }: {
   m: ChatMessage;
@@ -27,6 +29,8 @@ export function MessageBubble({
   onPress: (m: ChatMessage) => void;
   onLongPress: (m: ChatMessage) => void;
   onReplyPress: (id: string) => void;
+  /** Sends a sticker from the pack that a tap opened. */
+  onSticker?: (s: Sticker) => void;
   /** Just jumped to. */
   highlight?: boolean;
 }) {
@@ -77,7 +81,7 @@ export function MessageBubble({
       {deleted ? (
         <Text style={[styles.text, styles.deleted]}>{m.mine ? 'حذفت هذه الرسالة' : 'تم حذف هذه الرسالة'}</Text>
       ) : sticker ? (
-        <StickerBubble m={m} onLongPress={hold} onMenu={() => onPress(m)} />
+        <StickerBubble m={m} onLongPress={hold} onMenu={() => onPress(m)} onSend={onSticker} />
       ) : m.kind === 'file' && m.file ? (
         <AttachmentBody m={m} onLongPress={hold} />
       ) : m.kind === 'contact' && m.contact ? (

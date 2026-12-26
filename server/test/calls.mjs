@@ -138,6 +138,14 @@ check(
   r.body.calls?.[0]?.video === true,
   r.body,
 );
+await sig(b, a, "ringing");
+await sig(b, a, "busy");
+r = await json("GET", "/api/calls/pending", { token: b.token });
+check(
+  "«busy» from a phone that already rings doesn't end the call",
+  r.body.calls?.length === 1,
+  r.body,
+);
 r = await sig(b, a, "cam", { video: false });
 check("camera on / off is relayed", r.status === 200, r);
 r = await json("POST", "/api/calls/signal", {

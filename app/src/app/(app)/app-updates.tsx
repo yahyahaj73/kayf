@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Redirect, useFocusEffect } from 'expo-router';
 import { AdminRelease, adminReleasesApi } from '@/api/endpoints';
@@ -9,8 +9,10 @@ import { EmptyState } from '@/components/EmptyState';
 import { Screen } from '@/components/Screen';
 import { ReleaseActionContext, ReleaseActions } from '@/components/updates/ReleaseActions';
 import { ReleaseCard } from '@/components/updates/ReleaseCard';
+import { isOldApp } from '@/updates/old-app';
+import { installedVersionCode } from '@/updates/useAppUpdate';
 import { confirm, notice } from '@/lib/confirm';
-import { colors, spacing } from '@/theme';
+import { colors, radius, spacing } from '@/theme';
 
 const errorText: Record<string, string> = {
   RELEASE_FILE_DELETED: 'ملف هذه النسخة محذوف لتوفير المساحة، فلا يمكن نشرها.',
@@ -19,6 +21,8 @@ const errorText: Record<string, string> = {
   RELEASE_NOT_SIGNED: 'هذه النسخة غير موقّعة، فلا يمكن نشرها.',
   NOT_ARCHIVED: 'هذه النسخة ليست في الأرشيف.',
 };
+
+const editable = (r: AdminRelease) => r.status === 'draft' || r.status === 'testing';
 
 /**
  * Owner only: every build from GitHub arrives here as "new". Nothing reaches
@@ -29,7 +33,7 @@ export default function AppUpdatesScreen() {
   const [releases, setReleases] = useState<AdminRelease[]>([]);
   const [loading, setLoading] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [showArchive, setShowArchive] = useState(false);
+  const [open, setOpen] = useState<'archive' | 'old' | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -65,8 +69,8 @@ export default function AppUpdatesScreen() {
     const ok = await confirm(
       mandatory ? 'نشر إجباري' : 'نشر اختياري',
       mandatory
-        ? `ستصل النسخة ${r.versionName} لكل الأعضاء، ولن يستطيع أحد استخدام التطبيق قبل التحديث.`
-        : `ستصل النسخة ${r.versionName} لكل الأعضاء كاقتراح يمكن تأجيله.`,
+        ? `ستصل النسخة ${r.versionCode} لكل الأعضاء، ولن يستطيع أحد استخدام التطبيق قبل التحديث.`
+        : `ستصل النسخة ${r.versionCode} لكل الأعضاء كاقتراح يمكن تأجيله.`,
       [{ label: 'نشر', value: 'yes', destructive: mandatory }],
     );
     if (ok === 'yes') await run(() => adminReleasesApi.publish(r.id, mandatory, notes[r.id] ?? r.notes), 'تم النشر');
@@ -74,9 +78,12 @@ export default function AppUpdatesScreen() {
 
   // Newest first, whatever the state.
   const newestFirst = (a: AdminRelease, b: AdminRelease) => b.versionCode - a.versionCode;
-  const active = releases.filter((r) => ['draft', 'testing', 'published'].includes(r.status)).sort(newestFirst);
-  const older = releases.filter((r) => r.status === 'archived' || r.status === 'withdrawn').sort(newestFirst);
   const current = releases.find((r) => r.status === 'published');
+  const rest = releases.filter((r) => r !== current).sort(newestFirst);
+  const old = rest.filter(isOldApp);
+  const waiting = rest.filter((r) => !isOldApp(r) && editable(r));
+  const archive = rest.filter((r) => !isOldApp(r) && !editable(r));
+  const mine = installedVersionCode();
 
   const ctx: ReleaseActionContext = {
     run,
@@ -89,42 +96,52 @@ export default function AppUpdatesScreen() {
     },
   };
 
-  const editable = (r: AdminRelease) => r.status === 'draft' || r.status === 'testing';
+  const card = (r: AdminRelease) => (
+    <ReleaseCard
+      key={r.id}
+      r={r}
+      notes={notes[r.id]}
+      onNotes={editable(r) && !isOldApp(r) ? (t) => setNotes((n) => ({ ...n, [r.id]: t })) : undefined}
+    >
+      <ReleaseActions r={r} ctx={ctx} />
+    </ReleaseCard>
+  );
+
+  const folded = (key: 'archive' | 'old', title: string, list: AdminRelease[]) =>
+    list.length ? (
+      <>
+        <Pressable
+          style={styles.folded}
+          onPress={() => setOpen((v) => (v === key ? null : key))}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open === key }}
+        >
+          <Ionicons name="archive-outline" size={24} color={colors.primaryLight} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.foldedTitle}>
+              {title} ({list.length})
+            </Text>
+            <Text style={styles.foldedHint}>{open === key ? 'اضغط لإخفائها' : 'اضغط لعرضها'}</Text>
+          </View>
+          <Ionicons name={open === key ? 'chevron-up' : 'chevron-down'} size={20} color={colors.textMuted} />
+        </Pressable>
+        {open === key ? list.map(card) : null}
+      </>
+    ) : null;
 
   return (
     <Screen edges={['bottom']}>
       <ScrollView
         refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={colors.primaryLight} />}
       >
-        <Text style={styles.section}>النسخ (الأحدث أولاً)</Text>
-        {active.length === 0 && <Text style={styles.empty}>لا توجد نسخ</Text>}
-        {active.map((r) => (
-          <ReleaseCard
-            key={r.id}
-            r={r}
-            notes={notes[r.id]}
-            onNotes={editable(r) ? (t) => setNotes((n) => ({ ...n, [r.id]: t })) : undefined}
-          >
-            <ReleaseActions r={r} ctx={ctx} />
-          </ReleaseCard>
-        ))}
-
-        <Pressable
-          style={styles.archiveHeader}
-          onPress={() => setShowArchive((v) => !v)}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: showArchive }}
-        >
-          <Text style={styles.sectionInline}>المؤرشفة ({older.length})</Text>
-          <Ionicons name={showArchive ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted} />
-        </Pressable>
-        {showArchive && older.length === 0 && <Text style={styles.empty}>لا شيء</Text>}
-        {showArchive &&
-          older.map((r) => (
-            <ReleaseCard key={r.id} r={r}>
-              <ReleaseActions r={r} ctx={ctx} />
-            </ReleaseCard>
-          ))}
+        {mine ? <Text style={styles.mine}>نسختك: {mine}</Text> : null}
+        <Text style={styles.section}>منشورة الآن</Text>
+        {current ? card(current) : <Text style={styles.empty}>ما فيه نسخة منشورة</Text>}
+        <Text style={styles.section}>جديدة، تنتظر نشرك</Text>
+        {waiting.length ? waiting.map(card) : <Text style={styles.empty}>ما فيه نسخ جديدة</Text>}
+        <View style={{ height: spacing.md }} />
+        {folded('archive', 'النسخ المؤرشفة', archive)}
+        {folded('old', 'نسخ التطبيق القديم', old)}
         {releases.length === 0 && !loading && (
           <EmptyState
             icon="cloud-upload-outline"
@@ -141,15 +158,18 @@ export default function AppUpdatesScreen() {
 }
 
 const styles = StyleSheet.create({
-  archiveHeader: {
+  mine: { color: colors.primaryLight, fontSize: 16, fontWeight: '700', marginTop: spacing.sm },
+  folded: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: spacing.lg,
+    gap: spacing.md,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    padding: spacing.md,
     marginBottom: spacing.sm,
-    paddingVertical: spacing.xs,
   },
-  sectionInline: { color: colors.textMuted, fontSize: 14, fontWeight: '700' },
+  foldedTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
+  foldedHint: { color: colors.textMuted, fontSize: 13, marginTop: 2 },
   section: {
     color: colors.textMuted,
     fontSize: 14,

@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useConversations } from '@/chat/ChatProvider';
+import { useConversations, usePendingRequests } from '@/chat/ChatProvider';
 import { ChatRow } from '@/components/chat/ChatRow';
 import { ChatSelectionBar } from '@/components/chat/ChatSelectionBar';
 import { Button } from '@/components/Button';
@@ -18,6 +18,8 @@ import { colors, font, radius, spacing } from '@/theme';
 /** Conversation list (decrypted on this phone only). */
 export default function ChatsScreen() {
   const { engine, conversations, loading } = useConversations();
+  // New friend requests (live): the red number on 👤+.
+  const requests = usePendingRequests();
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const list = useMemo(() => {
@@ -49,7 +51,7 @@ export default function ChatsScreen() {
         <ChatSelectionBar chats={chosen} onDone={() => setPicked(new Set())} />
       ) : (
         <TabTitle title="المحادثات">
-          <RoundButton icon="person-add" label="إضافة صديق" onPress={() => router.push('/search')} />
+          <RoundButton icon="person-add" label="إضافة صديق" badge={requests} onPress={() => router.push('/search')} />
         </TabTitle>
       )}
 

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { useLocalSearchParams } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ApiError } from '@/api/client';
 import { PublicUser, Relation, socialApi } from '@/api/endpoints';
 import { Avatar } from '@/components/Avatar';
 import { Button } from '@/components/Button';
 import { FormError } from '@/components/FormError';
+import { FriendRequests } from '@/components/FriendRequests';
 import { Screen } from '@/components/Screen';
 import { TextField } from '@/components/TextField';
 import { errorMessage } from '@/i18n/errors';
@@ -17,11 +18,11 @@ const relationLabel: Record<Relation, string> = {
   none: 'إضافة صديق',
   outgoing: 'تم إرسال الطلب',
   incoming: 'قبول طلبه',
-  friend: 'صديق',
+  friend: 'محادثة',
   blocked: 'محظور',
 };
 
-/** Exact username search. No suggestions, no partial matches. */
+/** «إضافة صديق», like Snapchat's: exact username search (no suggestions), then the requests. */
 export default function SearchScreen() {
   const { u } = useLocalSearchParams<{ u?: string }>();
   const [username, setUsername] = useState(u ?? '');
@@ -29,6 +30,7 @@ export default function SearchScreen() {
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState(0);
 
   // Opened from a forwarded message's name: search at once.
   useEffect(() => {
@@ -55,10 +57,12 @@ export default function SearchScreen() {
 
   async function onAdd() {
     if (!result) return;
+    if (result.relation === 'friend') return router.push(`/chat/${result.id}`);
     setBusy(true);
     try {
       const { relation } = await socialApi.sendRequest(result.id);
       setResult({ ...result, relation });
+      setSent((n) => n + 1);
     } catch (e) {
       setError(errorMessage(e instanceof ApiError ? e.code : undefined));
     } finally {
@@ -66,42 +70,48 @@ export default function SearchScreen() {
     }
   }
 
+  const canAdd = result?.relation === 'none' || result?.relation === 'incoming';
+
   return (
     <Screen edges={['bottom']}>
-      <View style={styles.form}>
-        <TextField
-          icon="search"
-          placeholder="اسم المستخدم بالضبط، مثل Ahmed123"
-          value={username}
-          onChangeText={(t) => {
-            setUsername(t);
-            setResult(undefined);
-          }}
-          returnKeyType="search"
-          onSubmitEditing={onSearch}
-        />
-        <Button title="بحث" icon="search" onPress={onSearch} loading={loading} />
-        <FormError message={error} />
-      </View>
-
-      {result === null && <Text style={styles.notFound}>ما فيه مستخدم بهذا الاسم</Text>}
-
-      {result && (
-        <View style={styles.card}>
-          <Avatar name={result.displayName} size={64} id={result.id} v={result.avatarV} color={result.color} />
-          <Text style={styles.name}>{result.displayName}</Text>
-          <Text style={styles.username}>@{result.username}</Text>
-          <Button
-            title={relationLabel[result.relation]}
-            icon={result.relation === 'none' || result.relation === 'incoming' ? 'person-add' : undefined}
-            variant={result.relation === 'none' || result.relation === 'incoming' ? 'primary' : 'secondary'}
-            disabled={result.relation !== 'none' && result.relation !== 'incoming'}
-            loading={busy}
-            onPress={onAdd}
-            style={styles.action}
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: spacing.xl }}>
+        <View style={styles.form}>
+          <TextField
+            icon="search"
+            placeholder="اسم المستخدم بالضبط، مثل Ahmed123"
+            value={username}
+            onChangeText={(t) => {
+              setUsername(t);
+              setResult(undefined);
+            }}
+            returnKeyType="search"
+            onSubmitEditing={onSearch}
           />
+          <Button title="بحث" icon="search" onPress={onSearch} loading={loading} />
+          <FormError message={error} />
         </View>
-      )}
+
+        {result === null && <Text style={styles.notFound}>ما فيه مستخدم بهذا الاسم</Text>}
+
+        {result && (
+          <View style={styles.card}>
+            <Avatar name={result.displayName} size={64} id={result.id} v={result.avatarV} color={result.color} />
+            <Text style={styles.name}>{result.displayName}</Text>
+            <Text style={styles.username}>@{result.username}</Text>
+            <Button
+              title={relationLabel[result.relation]}
+              icon={result.relation === 'friend' ? 'chatbubble-ellipses' : canAdd ? 'person-add' : undefined}
+              variant={canAdd || result.relation === 'friend' ? 'primary' : 'secondary'}
+              disabled={!canAdd && result.relation !== 'friend'}
+              loading={busy}
+              onPress={onAdd}
+              style={styles.action}
+            />
+          </View>
+        )}
+
+        <FriendRequests version={sent} />
+      </ScrollView>
     </Screen>
   );
 }

@@ -3,13 +3,22 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View
 import { stickersApi } from '@/api/endpoints';
 import { Button } from '@/components/Button';
 import { useStickers } from '@/chat/ChatProvider';
-import type { StickerPack } from '@/chat/kinds';
+import type { Sticker, StickerPack } from '@/chat/kinds';
 import { notice } from '@/lib/confirm';
 import { colors, radius, spacing } from '@/theme';
 import { StickerView } from './StickerView';
 
-/** Tapping a sticker in a chat: its whole pack, to add it (or take it away). */
-export function PackSheet({ name, onClose }: { name: string | null; onClose: () => void }) {
+/** Tapping a sticker in a chat: its whole pack, to send from it, add it or take it away. */
+export function PackSheet({
+  name,
+  onClose,
+  onSend,
+}: {
+  name: string | null;
+  onClose: () => void;
+  /** Not set where nothing can be sent. */
+  onSend?: (s: Sticker) => void;
+}) {
   const store = useStickers();
   const [pack, setPack] = useState<StickerPack | null>(null);
   const [busy, setBusy] = useState(false);
@@ -54,7 +63,19 @@ export function PackSheet({ name, onClose }: { name: string | null; onClose: () 
             <Text style={styles.title}>{pack.title}</Text>
             <ScrollView contentContainerStyle={styles.grid}>
               {pack.stickers.map((s) => (
-                <StickerView key={s.id} s={s} size={64} still />
+                <Pressable
+                  key={s.id}
+                  disabled={!onSend}
+                  onPress={() => {
+                    onClose();
+                    onSend?.(s);
+                  }}
+                  style={({ pressed }) => pressed && { opacity: 0.5 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`إرسال ملصق ${s.emoji}`}
+                >
+                  <StickerView s={s} size={68} still />
+                </Pressable>
               ))}
             </ScrollView>
             <Button

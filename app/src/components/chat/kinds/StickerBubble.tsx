@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Image, Pressable } from 'react-native';
 import type { ChatMessage } from '@/chat/engine';
+import type { Sticker } from '@/chat/kinds';
 import { useMediaUri } from '@/chat/media/useMediaUri';
 import { PackSheet } from '@/stickers/PackSheet';
 import { StickerView } from '@/stickers/StickerView';
@@ -12,10 +13,13 @@ export function StickerBubble({
   m,
   onLongPress,
   onMenu,
+  onSend,
 }: {
   m: ChatMessage;
   onLongPress: () => void;
   onMenu: () => void;
+  /** Sends one from the opened pack. */
+  onSend?: (s: Sticker) => void;
 }) {
   const [pack, setPack] = useState<string | null>(null);
   const uri = useMediaUri(m.file ? m.local : undefined);
@@ -35,7 +39,7 @@ export function StickerBubble({
           <Image style={{ width: SIZE, height: SIZE }} />
         )}
       </Pressable>
-      <PackSheet name={pack} onClose={() => setPack(null)} />
+      <PackSheet name={pack} onClose={() => setPack(null)} onSend={onSend} />
     </>
   );
 }

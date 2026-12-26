@@ -107,6 +107,8 @@ export interface Note {
   call?: boolean;
   /** For Android builds that show the call themselves (data push, no notification). */
   ring?: Record<string, string>;
+  /** What tapping it opens in the app. */
+  open?: "requests";
 }
 
 /** Web Push allows 32 characters here; newer ones with the same topic replace older ones. */
@@ -202,6 +204,7 @@ export async function notifyFriendEvent(
     from: name,
     body,
     tag: `friend-${fromId}`,
+    ...(kind === "request" ? { open: "requests" as const } : {}),
   });
 }
 
@@ -241,6 +244,8 @@ export async function notifyCall(
     group?: boolean;
     /** What «رفض» on the notification does. */
     decline?: () => void;
+    /** The phone says it rings (the app is closed there). */
+    ringing?: () => void;
   },
 ) {
   const name = (await nameFor(calleeId, callerId)) ?? "صديق";
@@ -262,7 +267,12 @@ export async function notifyCall(
             kayf_name: name,
             kayf_video: o.video ? "1" : "0",
             kayf_group: o.group ? "1" : "0",
-            kayf_decline: declineSecret(o.callId, calleeId, o.decline),
+            kayf_decline: declineSecret(
+              o.callId,
+              calleeId,
+              o.decline,
+              o.ringing,
+            ),
           },
         }
       : {}),

@@ -9,7 +9,10 @@ class CallPushReceiver : BroadcastReceiver() {
   override fun onReceive(ctx: Context, intent: Intent) {
     val b = intent.extras ?: return
     when (b.getString("kayf")) {
-      "call" -> IncomingCall.Call.from(b)?.let { IncomingCall.ring(ctx.applicationContext, it) }
+      "call" -> IncomingCall.Call.from(b)?.let {
+        val pending = goAsync()
+        IncomingCall.ring(ctx.applicationContext, it) { pending.finish() }
+      }
       "call_end" -> b.getString("kayf_id")?.let { IncomingCall.stop(ctx.applicationContext, it) }
     }
   }

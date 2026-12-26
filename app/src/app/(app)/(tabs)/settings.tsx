@@ -76,7 +76,7 @@ export default function SettingsScreen() {
           <Section>
             <ListRow
               title="لوحة التحكم"
-              subtitle="طلبات التسجيل والأعضاء"
+              subtitle="الأعضاء والتخزين والمكالمات"
               icon="shield-checkmark"
               iconColor={colors.warning}
               badge={pending}
@@ -88,6 +88,13 @@ export default function SettingsScreen() {
               icon="cloud-upload"
               iconColor={colors.warning}
               onPress={() => router.push('/app-updates')}
+            />
+            <ListRow
+              title="رابط تحميل التطبيق"
+              subtitle="رابط وQR ترسله أو تطبعه"
+              icon="qr-code"
+              iconColor={colors.warning}
+              onPress={() => router.push('/download-link')}
             />
           </Section>
         )}

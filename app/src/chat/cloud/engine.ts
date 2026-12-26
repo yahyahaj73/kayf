@@ -1,3 +1,4 @@
+import { ApiError } from '@/api/client';
 import { AppState } from 'react-native';
 import { MuteChoice, socialApi } from '@/api/endpoints';
 import { chatApi, cloudApi, CloudChat, CloudMessage, CloudSettings } from '@/api/endpoints';
@@ -398,16 +399,30 @@ export class ChatEngine {
 
   private async signal(peer: string, p: Payload) {
     if (p.t !== 'call') return;
-    await cloudApi.signal({
-      to: peer,
-      callId: p.id,
-      op: p.op,
-      sdp: p.sdp,
-      video: p.video,
-      screen: p.screen,
-      muted: p.muted,
-      dev: this.dev,
-    });
+    const send = () =>
+      cloudApi.signal({
+        to: peer,
+        callId: p.id,
+        op: p.op,
+        sdp: p.sdp,
+        video: p.video,
+        screen: p.screen,
+        muted: p.muted,
+        dev: this.dev,
+      });
+    // «رد» right after the phone woke up: the network may need a moment. What the
+    // friend waits for is sent again instead of being lost.
+    const again = p.op === 'answer' || p.op === 'reject' || p.op === 'hangup' ? 6 : 0;
+    for (let left = again; ; left--) {
+      try {
+        await send();
+        return;
+      } catch (e) {
+        const offline = !(e instanceof ApiError) || e.status === 0 || e.status >= 500;
+        if (!offline || left <= 0) throw e;
+        await new Promise((r) => setTimeout(r, 800));
+      }
+    }
   }
 
   // ---------------------------------------------------------------- reading
@@ -499,6 +514,22 @@ export class ChatEngine {
         });
       }
     }
+    // Every friend is here, also before the first message («الأصدقاء» has no tab).
+    for (const [peer, f] of this.friends.current()) {
+      if (rows.some((r) => r.peer === peer)) continue;
+      rows.push({
+        peer,
+        name: f.name,
+        username: f.username,
+        color: f.color,
+        avatarV: f.avatarV,
+        lastText: 'اضغط للمحادثة',
+        lastAt: 0,
+        lastMine: false,
+        unread: 0,
+        newSince: f.since,
+      });
+    }
     // «الرسائل المحفوظة» is always there, last until something is in it.
     if (!rows.some((x) => x.saved))
       rows.push({
@@ -511,7 +542,10 @@ export class ChatEngine {
         lastMine: false,
         unread: 0,
       });
-    return rows.sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || b.lastAt - a.lastAt);
+    return rows.sort(
+      (a, b) =>
+        (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || (b.lastAt || (b.newSince ?? 0)) - (a.lastAt || (a.newSince ?? 0)),
+    );
   }
 
   /** Oldest first (what the chat screen expects). */

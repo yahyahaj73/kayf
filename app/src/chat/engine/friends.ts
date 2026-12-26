@@ -6,6 +6,8 @@ export interface FriendInfo {
   username: string;
   /** The account was deleted: the chat stays, but nothing can be sent. */
   deleted?: boolean;
+  /** A friend now: since when (older entries are kept only for their name). */
+  since?: number;
   /** Profile colour key and photo versions (null = none / not allowed). */
   color?: string | null;
   avatarV?: number | null;
@@ -25,7 +27,7 @@ export class FriendDirectory {
   private map = new Map<string, FriendInfo>();
   private lastLoad = 0;
   private loading: Promise<void> | null = null;
-  /** Incoming friend requests waiting (red badge on «الأصدقاء»). */
+  /** Incoming friend requests waiting (red badge on 👤+). */
   pendingRequests = 0;
 
   constructor(
@@ -36,6 +38,11 @@ export class FriendDirectory {
   async loadCached() {
     const saved = await this.kv.get<Record<string, FriendInfo>>(KEY);
     if (saved) this.map = new Map(Object.entries(saved));
+  }
+
+  /** My friends now (each one is in the chats list, also without messages). */
+  current(): [string, FriendInfo][] {
+    return [...this.map].filter(([, f]) => f.since !== undefined && !f.deleted);
   }
 
   get(peer: string): FriendInfo | null {
@@ -62,11 +69,12 @@ export class FriendDirectory {
       ]);
       const next = new Map<string, FriendInfo>();
       // People who are no longer friends keep their last known name.
-      for (const [id, f] of this.map) next.set(id, f);
+      for (const [id, f] of this.map) next.set(id, { ...f, since: undefined });
       for (const f of friends) {
         next.set(f.id, {
           name: f.displayName,
           username: f.username,
+          since: Date.parse(f.since) || 0,
           color: f.color ?? null,
           avatarV: f.avatarV ?? null,
           coverV: f.coverV ?? null,

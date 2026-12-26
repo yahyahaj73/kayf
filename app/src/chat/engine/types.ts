@@ -71,6 +71,8 @@ export interface Conversation {
   locked?: boolean;
   /** «الرسائل المحفوظة». */
   saved?: boolean;
+  /** A friend without messages yet: when we became friends. */
+  newSince?: number;
   muted?: boolean;
   markedUnread?: boolean;
 }

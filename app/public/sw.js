@@ -22,7 +22,7 @@ self.addEventListener('push', (event) => {
         lang: 'ar',
         icon: '/icons/icon-192.png',
         badge: '/icons/icon-192.png',
-        data: { to: n.to },
+        data: { to: n.to, open: n.open },
       });
     }),
   );
@@ -30,15 +30,18 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const to = (event.notification.data || {}).to;
+  const { to, open } = event.notification.data || {};
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((wins) => {
       const w = wins[0];
       if (w) {
         if (to) w.postMessage({ kayfAccount: String(to) });
+        if (open) w.postMessage({ kayfOpen: String(open) });
         return w.focus();
       }
-      return self.clients.openWindow(to ? `/?account=${encodeURIComponent(String(to))}` : '/');
+      return self.clients.openWindow(
+        (open === 'requests' ? '/search' : '/') + (to ? `?account=${encodeURIComponent(String(to))}` : ''),
+      );
     }),
   );
 });

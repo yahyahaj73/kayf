@@ -292,6 +292,9 @@ export class CallManager {
 
     if (p.op === 'offer' && typeof p.sdp === 'string') {
       const video = p.video === true;
+      // The same call again (live, and in the list of ringing calls when the app
+      // wakes up): it already rings here or is being answered. Never «busy».
+      if (this.state?.id === p.id) return;
       // Delivered late (the phone was off): only a missed call.
       if (Date.now() - p.at > STALE_OFFER_MS) return this.log(peer, p.id, false, video, 'missed', p.at);
       if (this.busy || this.deps.inGroup()) {

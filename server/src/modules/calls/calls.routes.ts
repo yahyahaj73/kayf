@@ -6,7 +6,7 @@ import { asyncHandler } from "../../lib/async-handler";
 import { parse } from "../../lib/validate";
 import { HttpError } from "../../lib/http-error";
 import { groupCallsRouter } from "./group.routes";
-import { declineWith } from "./decline";
+import { declineWith, ringingWith } from "./decline";
 import { month, usageThisMonth } from "./usage";
 import { mayCall } from "../account/privacy.routes";
 import { notify } from "../chat/chat.realtime";
@@ -26,17 +26,27 @@ import {
  */
 export const callsRouter = Router();
 
+const ringSecret = z.object({
+  callId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
+  token: z.string().max(120),
+});
+
+/** The phone drew the ringing call while its app is closed (see decline.ts). */
+callsRouter.post(
+  "/ringing",
+  asyncHandler(async (req, res) => {
+    const b = parse(ringSecret, req.body);
+    if (!ringingWith(b.callId, b.token))
+      throw new HttpError(404, "CALL_NOT_FOUND");
+    res.json({ ok: true });
+  }),
+);
+
 /** «رفض» from the ringing notification / lock screen (see decline.ts). */
 callsRouter.post(
   "/decline",
   asyncHandler(async (req, res) => {
-    const b = parse(
-      z.object({
-        callId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
-        token: z.string().max(120),
-      }),
-      req.body,
-    );
+    const b = parse(ringSecret, req.body);
     if (!declineWith(b.callId, b.token))
       throw new HttpError(404, "CALL_NOT_FOUND");
     res.json({ ok: true });
@@ -162,6 +172,8 @@ interface Pending {
   sdp: string;
   at: number;
   answered: boolean;
+  /** One of the friend's phones rings. */
+  rings?: boolean;
 }
 /** Offers still ringing (a phone opened from the push fetches them). */
 const pending = new Map<string, Pending>();
@@ -184,6 +196,18 @@ function declined(callId: string) {
   });
   notify(p.from, { type: "call", from: p.to, data });
   void notifyCallEnd(p.to, callId).catch(() => undefined);
+}
+
+/** Rings on a phone whose app is closed: the caller sees «يرن…». */
+function rings(callId: string) {
+  const p = pending.get(callId);
+  if (!p || p.answered) return;
+  p.rings = true;
+  notify(p.from, {
+    type: "call",
+    from: p.to,
+    data: { callId, op: "ringing", dev: "push", at: Date.now() },
+  });
 }
 
 callsRouter.post(
@@ -246,6 +270,7 @@ callsRouter.post(
         callId: b.callId,
         video: !!b.video,
         decline: () => declined(b.callId),
+        ringing: () => rings(b.callId),
       }).catch(() => undefined);
       return res.json({ ok: true });
     }
@@ -256,6 +281,10 @@ callsRouter.post(
         (p.from === me ? p.to : p.from) !== b.to
       )
         throw new HttpError(404, "CALL_NOT_FOUND");
+      if (b.op === "ringing" && p.to === me) p.rings = true;
+      // «busy» after a phone of theirs already rings: builds up to 1001 answer
+      // so when the same call reaches them twice. The call goes on.
+      if (b.op === "busy" && p.rings) return res.json({ ok: true });
       // Stop the ringing on phones where the app is closed.
       if (
         ["answer", "reject", "busy", "hangup"].includes(b.op) &&

@@ -1,24 +1,26 @@
 import { ReactNode } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { AdminRelease } from '@/api/endpoints';
+import { installedVersionCode } from '@/updates/useAppUpdate';
+import { isOldApp } from '@/updates/old-app';
 import { alignRight, colors, radius, spacing } from '@/theme';
 
-const mb = (b: number) => `${(b / 1024 / 1024).toFixed(1)} MB`;
+const mb = (b: number) => `${(b / 1024 / 1024).toFixed(1)} ميجا`;
 const date = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('ar-SA', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 
 const badge = (r: AdminRelease) =>
   r.status === 'published'
     ? r.mandatory
-      ? 'منشورة · إجبارية'
-      : 'منشورة · اختيارية'
+      ? '🟢 منشورة — إجباري'
+      : '🟢 منشورة — اختياري'
     : r.status === 'testing'
-      ? 'تجريبية · لك فقط'
+      ? '🟡 تجريبية — لك أنت بس'
       : r.status === 'withdrawn'
         ? 'موقوفة'
         : r.status === 'archived'
           ? 'مؤرشفة'
-          : 'جديدة';
+          : 'جديدة — ما وصلت لأحد';
 
 /** One build in «تحديثات التطبيق»: version, size, signature, notes and its buttons. */
 export function ReleaseCard({
@@ -36,18 +38,24 @@ export function ReleaseCard({
   return (
     <View style={styles.card}>
       <View style={styles.headRow}>
-        <Text style={styles.version}>{r.versionName}</Text>
-        <Text style={[styles.badge, r.status === 'published' && { color: colors.success }]}>{badge(r)}</Text>
+        <Text style={styles.version}>
+          نسخة {r.versionCode}
+          {!isOldApp(r) && r.versionCode === installedVersionCode() ? (
+            <Text style={styles.mine}> (اللي عندك)</Text>
+          ) : null}
+        </Text>
       </View>
+      <Text style={[styles.badge, r.status === 'published' && { color: colors.success }]}>
+        {badge(r)}
+        {isOldApp(r) ? ' · التطبيق القديم' : ''}
+      </Text>
       <Text style={styles.meta}>
-        بناء {r.versionCode} · {mb(r.sizeBytes)} · {date(r.createdAt)}
+        {mb(r.sizeBytes)} · {date(r.createdAt)}
         {!r.hasFile ? ' · الملف محذوف' : ''}
       </Text>
-      <Text style={styles.meta}>
-        {r.signed ? 'موقّعة من GitHub ✓' : 'غير موقّعة (قديمة) — لا يمكن نشرها'}
-        {r.ownerVerifiedAt ? ' · جرّبتها على جوالك ✓' : ''}
-      </Text>
-      <Text style={styles.hash}>SHA-256: {r.sha256.slice(0, 16)}…</Text>
+      {!r.signed || r.ownerVerifiedAt ? (
+        <Text style={styles.meta}>{r.signed ? 'جرّبتها على جوالك ✓' : 'غير موقّعة، ما تنشر'}</Text>
+      ) : null}
       {onNotes ? (
         <TextInput
           style={styles.notesInput}
@@ -83,7 +91,7 @@ const styles = StyleSheet.create({
   version: { color: colors.text, fontSize: 18, fontWeight: '700' },
   badge: { color: colors.primaryLight, fontSize: 13, fontWeight: '700' },
   meta: { color: colors.textMuted, fontSize: 13 },
-  hash: { color: colors.textFaint, fontSize: 11, writingDirection: 'ltr' },
+  mine: { color: colors.primaryLight, fontSize: 15 },
   notes: { color: colors.text, fontSize: 14, lineHeight: 22 },
   notesInput: {
     color: colors.text,

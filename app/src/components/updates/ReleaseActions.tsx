@@ -5,6 +5,7 @@ import { AdminRelease, adminReleasesApi, updatesApi } from '@/api/endpoints';
 import { saveRemote } from '@/api/remote-file';
 import { Button } from '@/components/Button';
 import { confirm } from '@/lib/confirm';
+import { isOldApp } from '@/updates/old-app';
 import { releaseStyles as s } from './ReleaseCard';
 
 export interface ReleaseActionContext {
@@ -17,7 +18,8 @@ export interface ReleaseActionContext {
 /** The buttons for a build, by its state. */
 export function ReleaseActions({ r, ctx }: { r: AdminRelease; ctx: ReleaseActionContext }) {
   const { run, publish } = ctx;
-  const usable = r.hasFile && r.signed;
+  const old = isOldApp(r);
+  const usable = r.hasFile && r.signed && !old;
   const [saving, setSaving] = useState(false);
 
   // In the browser: the file itself, for a first install by hand (only the owner gets it).
@@ -41,15 +43,17 @@ export function ReleaseActions({ r, ctx }: { r: AdminRelease; ctx: ReleaseAction
   if (r.status === 'published') {
     return (
       <>
+        {old ? null : (
+          <Button
+            title={r.mandatory ? 'خلّها اختيارية' : 'نشر إجباري'}
+            variant="secondary"
+            style={s.flex}
+            disabled={!r.mandatory && !r.ownerVerifiedAt}
+            onPress={() => run(() => adminReleasesApi.setMandatory(r.id, !r.mandatory))}
+          />
+        )}
         <Button
-          title={r.mandatory ? 'اجعلها اختيارية' : 'اجعلها إجبارية'}
-          variant="secondary"
-          style={s.flex}
-          disabled={!r.mandatory && !r.ownerVerifiedAt}
-          onPress={() => run(() => adminReleasesApi.setMandatory(r.id, !r.mandatory))}
-        />
-        <Button
-          title="إيقاف"
+          title="إيقاف النشر"
           variant="danger"
           style={s.flex}
           onPress={async () => {
@@ -63,7 +67,7 @@ export function ReleaseActions({ r, ctx }: { r: AdminRelease; ctx: ReleaseAction
     );
   }
 
-  if (r.status === 'testing') {
+  if (r.status === 'testing' && !old) {
     return (
       <>
         {download}
@@ -83,7 +87,7 @@ export function ReleaseActions({ r, ctx }: { r: AdminRelease; ctx: ReleaseAction
     );
   }
 
-  if (r.status === 'draft') {
+  if (r.status === 'draft' && !old) {
     return (
       <>
         {download}
@@ -118,23 +122,27 @@ export function ReleaseActions({ r, ctx }: { r: AdminRelease; ctx: ReleaseAction
   return (
     <>
       {why && <Text style={s.hint}>{why}</Text>}
-      <Button
-        title="استعادة"
-        icon="arrow-undo-outline"
-        variant="secondary"
-        style={s.flex}
-        disabled={!!why}
-        onPress={() => run(() => adminReleasesApi.restore(r.id), 'رجعت النسخة إلى «جديدة».')}
-      />
+      {old ? null : (
+        <Button
+          title="استعادة"
+          icon="arrow-undo-outline"
+          variant="secondary"
+          style={s.flex}
+          disabled={!!why}
+          onPress={() => run(() => adminReleasesApi.restore(r.id), 'رجعت النسخة إلى «جديدة».')}
+        />
+      )}
       <Button
         title="حذف"
         icon="trash-outline"
         variant="danger"
         style={s.flex}
         onPress={async () => {
-          const ok = await confirm('حذف النسخة', `حذف ${r.versionName} من الأرشيف؟ من ثبّتها تبقى عنده وتشتغل عادي.`, [
-            { label: 'حذف', value: 'yes', destructive: true },
-          ]);
+          const ok = await confirm(
+            'حذف النسخة',
+            `حذف النسخة ${r.versionCode} من القائمة؟ من ثبّتها تبقى عنده وتشتغل عادي.`,
+            [{ label: 'حذف', value: 'yes', destructive: true }],
+          );
           if (ok === 'yes') await run(() => adminReleasesApi.remove(r.id));
         }}
       />

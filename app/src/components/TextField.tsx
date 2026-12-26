@@ -19,7 +19,7 @@ export function TextField({ icon, secure, style, ...rest }: Props) {
         autoCapitalize="none"
         autoCorrect={false}
         secureTextEntry={secure && hidden}
-        style={[styles.input, style]}
+        style={[styles.input, secure && styles.secure, style]}
         {...rest}
       />
       {secure && (
@@ -53,4 +53,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     paddingVertical: spacing.sm,
   },
+  // Android draws hidden text left to right: keep it next to its icon.
+  secure: { textAlign: 'right' },
 });

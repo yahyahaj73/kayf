@@ -1,3 +1,4 @@
+import { TapWatcher } from '@/push/TapWatcher';
 import { StyleSheet, Text, View } from 'react-native';
 import { Redirect, Stack } from 'expo-router';
 import { AccountWatcher } from '@/accounts/AccountWatcher';
@@ -32,6 +33,7 @@ export default function AppLayout() {
   return (
     <AppLock>
       <ChatProvider>
+        <TapWatcher />
         <Stack
           screenOptions={{
             headerStyle: { backgroundColor: colors.background },
@@ -44,7 +46,6 @@ export default function AppLayout() {
           }}
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="friends" options={{ title: 'الأصدقاء' }} />
           <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
           <Stack.Screen name="archive" options={{ title: 'الأرشيف' }} />
           <Stack.Screen name="locked" options={{ title: 'المحادثات المقفلة' }} />
@@ -57,7 +58,6 @@ export default function AppLayout() {
           <Stack.Screen name="privacy" options={{ title: 'آخر ظهور ومتصل الآن' }} />
           <Stack.Screen name="privacy-choice" options={{ title: '' }} />
           <Stack.Screen name="two-step" options={{ title: 'التحقق بخطوتين' }} />
-          <Stack.Screen name="requests" options={{ title: 'طلبات الصداقة' }} />
           <Stack.Screen name="blocked" options={{ title: 'المحظورون' }} />
           <Stack.Screen name="security" options={{ title: 'الخصوصية والأمان' }} />
           <Stack.Screen name="change-password" options={{ title: 'تغيير كلمة المرور' }} />
@@ -66,6 +66,7 @@ export default function AppLayout() {
           <Stack.Screen name="wallpaper" options={{ title: 'خلفية المحادثات' }} />
           <Stack.Screen name="admin" options={{ title: 'لوحة التحكم' }} />
           <Stack.Screen name="app-updates" options={{ title: 'تحديثات التطبيق' }} />
+          <Stack.Screen name="download-link" options={{ title: 'رابط تحميل التطبيق' }} />
           <Stack.Screen name="account" options={{ title: 'الحساب' }} />
           <Stack.Screen name="friend/[id]" options={{ title: '' }} />
           <Stack.Screen name="call" options={{ headerShown: false, animation: 'fade', gestureEnabled: false }} />

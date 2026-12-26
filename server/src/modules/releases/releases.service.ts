@@ -195,12 +195,18 @@ export async function publishForTesting(id: string) {
   return toReleaseDto(await getRelease(id));
 }
 
+/** Builds up to 1000 are the old app (another package): publishing one would reach nobody. */
+function assertThisApp(versionCode: number) {
+  if (versionCode <= 1000) throw badRequest("OLD_APP");
+}
+
 export async function publish(id: string, mandatory: boolean, notes?: string) {
   clearMinCache();
   const r = await getRelease(id);
   if (!r.has_file) throw badRequest("RELEASE_FILE_DELETED");
   if (!r.update_signature) throw badRequest("RELEASE_NOT_SIGNED");
   if (r.status === "published") throw badRequest("ALREADY_PUBLISHED");
+  assertThisApp(r.version_code);
   // A forced update must first be installed successfully on the owner's phone.
   if (mandatory && !r.owner_verified_at)
     throw badRequest("TEST_ON_OWNER_PHONE_FIRST");

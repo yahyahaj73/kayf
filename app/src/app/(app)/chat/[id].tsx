@@ -323,6 +323,7 @@ function Chat({ peer }: { peer: string }) {
                   onPress={(m) => !m.deleted && setMenuFor(m)}
                   onLongPress={(m) => !m.deleted && sel.hold(m.id)}
                   onReplyPress={jumpTo}
+                  onSticker={gone || engine?.elsewhere ? undefined : sendSticker}
                 />
               );
               if (item.kind === 'system' || item.deleted) return bubble;

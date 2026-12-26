@@ -85,10 +85,11 @@ object IncomingCall {
 
   // ---------------------------------------------------------------- ringing
 
-  fun ring(ctx: Context, call: Call) {
+  /** `done` once the caller was told that it rings here. */
+  fun ring(ctx: Context, call: Call, done: () -> Unit = {}) {
     // The open app rings by itself, for the account that is open in it.
     val here = call.to.isEmpty() || account == null || call.to == account
-    if ((appVisible && here) || inCall || synchronized(ended) { call.id in ended }) return
+    if ((appVisible && here) || inCall || synchronized(ended) { call.id in ended }) return done()
     KayfCallModule.ensureCallsChannel(ctx)
     ringing = call.id
     ringingTo = call.to
@@ -132,8 +133,11 @@ object IncomingCall {
     try {
       manager(ctx).notify(NOTIFICATION, n)
     } catch (_: Exception) {
-      // Notifications are off.
+      return done()
     }
+    // Notifications are off: nothing rings, so nothing is said.
+    if (!manager(ctx).areNotificationsEnabled()) return done()
+    tell(ctx, "ringing", call, done)
   }
 
   /** Stops the ringing (one call, or whatever rings). */
@@ -216,17 +220,21 @@ object IncomingCall {
     ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("api", url).apply()
   }
 
-  /** Tells the server with the one-time secret of this ring. */
   fun decline(ctx: Context, call: Call, done: () -> Unit = {}) {
     stop(ctx, call.id)
+    tell(ctx, "decline", call, done)
+  }
+
+  /** Tells the server with the one-time secret of this ring: «ringing» or «decline». */
+  private fun tell(ctx: Context, what: String, call: Call, done: () -> Unit) {
     val api = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("api", null)
     if (api == null || !api.startsWith("https://")) return done()
     Thread {
       try {
-        val c = URL("$api/api/calls/decline").openConnection() as HttpURLConnection
+        val c = URL("$api/api/calls/$what").openConnection() as HttpURLConnection
         c.requestMethod = "POST"
-        c.connectTimeout = 7000
-        c.readTimeout = 7000
+        c.connectTimeout = 4500
+        c.readTimeout = 4500
         c.doOutput = true
         c.setRequestProperty("Content-Type", "application/json")
         val body = JSONObject().put("callId", call.id).put("token", call.decline).toString()
@@ -234,7 +242,7 @@ object IncomingCall {
         c.responseCode
         c.disconnect()
       } catch (_: Exception) {
-        // No network: the caller's phone gives up after 45 s.
+        // No network: the caller's phone gives up by itself after 45 s.
       } finally {
         done()
       }

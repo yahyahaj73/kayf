@@ -67,6 +67,7 @@ export class Fcm {
       tag: string;
       /** The account it is for. */
       to?: string;
+      open?: string;
       call?: boolean;
       ring?: Record<string, string>;
     },
@@ -90,7 +91,10 @@ export class Fcm {
             : {
                 token,
                 notification: { title: n.title, body: n.body },
-                ...(n.to ? { data: { kayf_to: n.to } } : {}),
+                data: {
+                  ...(n.to ? { kayf_to: n.to } : {}),
+                  ...(n.open ? { kayf_open: n.open } : {}),
+                },
                 android: {
                   priority: "high",
                   ttl: n.call ? "45s" : "86400s",
