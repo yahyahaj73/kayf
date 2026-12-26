@@ -23,12 +23,19 @@ module.exports = ({ config }) => {
       ...config.android,
       package: pkg,
       versionCode,
+      // Google's map: the key comes from CI's GOOGLE_MAPS_KEY; without it the app draws its other map.
+      ...(process.env.GOOGLE_MAPS_KEY ? { config: { googleMaps: { apiKey: process.env.GOOGLE_MAPS_KEY } } } : {}),
       ...(!demo && existsSync(join(__dirname, 'google-services.json'))
         ? { googleServicesFile: './google-services.json' }
         : {}),
     },
     ios: { ...config.ios, bundleIdentifier: config.ios.bundleIdentifier + (demo ? '.demo' : '') },
-    plugins: [...config.plugins, './plugins/with-release-signing', './plugins/with-arm64-only', './plugins/with-call-strings'],
+    plugins: [
+      ...config.plugins,
+      './plugins/with-release-signing',
+      './plugins/with-arm64-only',
+      './plugins/with-call-strings',
+    ],
     extra: { ...config.extra, versionCode, demo },
   };
 };

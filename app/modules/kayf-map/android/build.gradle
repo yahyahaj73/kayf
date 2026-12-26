@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.kayfchat.app'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.kayfmap"
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+  }
+}
+
+dependencies {
+  // Google Maps SDK for Android (no permission of its own).
+  implementation 'com.google.android.gms:play-services-maps:19.1.0'
+}

@@ -115,6 +115,9 @@ jobs:
           '
 
       - name: Generate the native Android project
+        env:
+          # Google Maps SDK for Android; works only inside this app (package + certificate).
+          GOOGLE_MAPS_KEY: ${{ secrets.GOOGLE_MAPS_KEY }}
         run: npx expo prebuild --platform android --clean --no-install
 
       - name: Build signed APK (arm64)
