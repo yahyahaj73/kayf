@@ -1,5 +1,6 @@
 import { ApiError, api, getAccessToken } from '@/api/client';
 import { API_URL } from '@/config';
+import { inParallel } from './pieces';
 import { readMedia, saveMedia } from './storage';
 
 /** Cloud media (browser): 2 MB pieces, resumable. */
@@ -11,7 +12,8 @@ export async function uploadCloud(bytes: Uint8Array, mime: string, onProgress?: 
     method: 'POST',
     body: { size: bytes.length, mime },
   });
-  for (let idx = 0; idx < start.chunks; idx += 1) {
+  let sent = 0;
+  await inParallel(start.chunks, async (idx) => {
     const piece = bytes.slice(idx * start.chunkSize, (idx + 1) * start.chunkSize);
     for (let tries = 0; ; tries += 1) {
       let r: Response | null = null;
@@ -30,8 +32,8 @@ export async function uploadCloud(bytes: Uint8Array, mime: string, onProgress?: 
       else if (tries >= 3) throw new ApiError(0, 'NETWORK_ERROR');
       else await new Promise((ok) => setTimeout(ok, 1500 * (tries + 1)));
     }
-    onProgress?.((idx + 1) / start.chunks);
-  }
+    onProgress?.((sent += 1) / start.chunks);
+  });
   await api(`/api/files/${start.id}/complete`, { method: 'POST' });
   return start.id;
 }

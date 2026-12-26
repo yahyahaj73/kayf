@@ -2,6 +2,7 @@ import { File, Paths } from 'expo-file-system';
 import { ApiError, api, getAccessToken } from '@/api/client';
 import { API_URL } from '@/config';
 import { randomId } from '@/crypto/random';
+import { inParallel } from './pieces';
 import { saveMediaFile } from './storage';
 
 /**
@@ -17,11 +18,11 @@ export async function uploadCloud(bytes: Uint8Array, mime: string, onProgress?: 
     method: 'POST',
     body: { size: bytes.length, mime },
   });
-  for (let idx = 0; idx < start.chunks; idx += 1) {
-    const piece = bytes.subarray(idx * start.chunkSize, (idx + 1) * start.chunkSize);
-    await putPiece(start.id, idx, piece);
-    onProgress?.((idx + 1) / start.chunks);
-  }
+  let sent = 0;
+  await inParallel(start.chunks, async (idx) => {
+    await putPiece(start.id, idx, bytes.subarray(idx * start.chunkSize, (idx + 1) * start.chunkSize));
+    onProgress?.((sent += 1) / start.chunks);
+  });
   await api(`/api/files/${start.id}/complete`, { method: 'POST' });
   return start.id;
 }
@@ -90,13 +91,22 @@ export async function uploadCloudLocal(local: string, mime: string, onProgress?:
   const done = new Set(have);
   const handle = src.open();
   try {
-    for (let idx = 0; idx < start.chunks; idx += 1) {
-      if (done.has(idx)) continue;
-      handle.offset = idx * start.chunkSize;
-      const piece = await handle.readBytes(start.chunkSize);
-      await putPiece(start.id, idx, piece);
-      onProgress?.((idx + 1) / start.chunks);
-    }
+    let sent = done.size;
+    // One reader: the handle has a single position.
+    let reading: Promise<unknown> = Promise.resolve();
+    const read = (idx: number) => {
+      const r = reading.then(() => {
+        handle.offset = idx * start.chunkSize;
+        return handle.readBytes(start.chunkSize);
+      });
+      reading = r.catch(() => undefined);
+      return r;
+    };
+    await inParallel(start.chunks, async (idx) => {
+      if (done.has(idx)) return;
+      await putPiece(start.id, idx, await read(idx));
+      onProgress?.((sent += 1) / start.chunks);
+    });
   } finally {
     handle.close();
   }

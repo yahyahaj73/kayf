@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { GestureResponderEvent, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -29,7 +30,7 @@ import { CameraStrip, StripTool } from './CameraStrip';
 import { ExposureDial } from './ExposureDial';
 import { RingLight, RingLightPanel, useRingLight } from './RingLight';
 import { Shutter, shutterStyle } from './Shutter';
-import { ZoomTool } from './ZoomTool';
+import { ZoomRuler } from './ZoomRuler';
 
 /** Sliding up this far while holding the shutter zooms all the way in. */
 const ZOOM_SLIDE = 280;
@@ -128,6 +129,7 @@ export function CameraCapture({
   const ring = front && flash === 'on';
   const ringLight = useRingLight(ring && active && !!cam?.granted);
   const [tuning, setTuning] = useState(false);
+  const hint = useHint();
   const [pick, setPick] = useState<'photo' | 'video'>('photo');
   const pickRef = useRef(pick);
   pickRef.current = pick;
@@ -161,7 +163,7 @@ export function CameraCapture({
     setTuning(false);
   }
 
-  // ---- the picture: one finger = light, two fingers = zoom, two quick taps = flip
+  // ---- the picture: one finger = focus, two fingers = zoom, two quick taps = flip
   const touch = useRef({ x: 0, y: 0, pinch: 0, moved: false, light: false });
   const lastTap = useRef(0);
 
@@ -441,26 +443,28 @@ export function CameraCapture({
       : []),
   ];
 
-  const zoomTool = cam?.granted ? (
-    <ZoomTool
-      stops={zoom.stops}
-      zoom={zoom.zoom}
-      onZoom={zoomTo}
-      onDetails={
-        owner
-          ? () =>
-              notice(
-                'كاميرا هذا الجوال',
-                `${zoom.info.model}\nيعطي التطبيقات: ${zoomLabel(zoom.info.minZoom)} – ${zoomLabel(zoom.info.maxZoom)}\nنوصل إلى: ${zoomLabel(zoom.max)}\nالعدسات: ${zoom.info.lenses}\nالفيديو: ${filmModes.map((m) => VIDEO_LABEL[m]).join(' · ') || '—'}${zoom.info.hevc ? ' · H.265' : ''}\n8K للتطبيقات: ${zoom.info.eightK ? 'نعم' : 'لا'}${
-                  filmed
-                    ? `\nآخر فيديو: ${filmed.width}×${filmed.height} · ${Math.round(filmed.fps)} إطار · ${filmed.codec.includes('hevc') ? 'H.265' : 'H.264'} · ${Math.round(filmed.mbps)} ميجابت\n${did}`
-                    : ''
-                }`,
-              )
-          : undefined
-      }
-    />
-  ) : null;
+  const ruler =
+    cam?.granted && zoom.max > 1.05 ? (
+      <ZoomRuler
+        min={zoom.min}
+        max={zoom.max}
+        zoom={zoom.zoom}
+        onZoom={zoomTo}
+        onDetails={
+          owner
+            ? () =>
+                notice(
+                  'كاميرا هذا الجوال',
+                  `${zoom.info.model}\nيعطي التطبيقات: ${zoomLabel(zoom.info.minZoom)} – ${zoomLabel(zoom.info.maxZoom)}\nنوصل إلى: ${zoomLabel(zoom.max)}\nالعدسات: ${zoom.info.lenses}\nالفيديو: ${filmModes.map((m) => VIDEO_LABEL[m]).join(' · ') || '—'}${zoom.info.hevc ? ' · H.265' : ''}\n8K للتطبيقات: ${zoom.info.eightK ? 'نعم' : 'لا'}${
+                    filmed
+                      ? `\nآخر فيديو: ${filmed.width}×${filmed.height} · ${Math.round(filmed.fps)} إطار · ${filmed.codec.includes('hevc') ? 'H.265' : 'H.264'} · ${Math.round(filmed.mbps)} ميجابت\n${did}`
+                      : ''
+                  }`,
+                )
+            : undefined
+        }
+      />
+    ) : null;
 
   const enabled = !!cam?.granted && active && !baking;
   const words = recording
@@ -469,7 +473,7 @@ export function CameraCapture({
       }`
     : baking
       ? 'جاري تجهيز الفيديو…'
-      : error || (modes ? '' : many ? 'صوّر لين 10 لقطات' : 'اضغط للصورة، مطوّلاً للفيديو');
+      : error || (modes ? '' : many ? 'صوّر لين 10 لقطات' : hint ? 'اضغط للصورة، مطوّلاً للفيديو' : '');
 
   return (
     <View
@@ -525,7 +529,7 @@ export function CameraCapture({
           onResponderMove={pictureMove}
           onResponderRelease={pictureEnd}
           accessible
-          accessibilityLabel="المس لضبط الإضاءة، نقرتين لقلب الكاميرا، وإصبعين للزوم"
+          accessibilityLabel="المس للتركيز، نقرتين لقلب الكاميرا، وإصبعين للزوم"
         />
       ) : null}
       <ExposureDial e={light} width={size.w} />
@@ -537,14 +541,11 @@ export function CameraCapture({
 
       <SafeAreaView style={styles.overlay} edges={['top']} pointerEvents="box-none">
         <View style={{ flex: 1 }} pointerEvents="box-none">
-          {recording ? (
-            <CameraStrip main={[]} more={[]} zoom={zoomTool} />
-          ) : (
+          {recording ? null : (
             <>
               <CameraStrip
                 top={topStart}
                 main={main}
-                zoom={zoomTool}
                 more={more}
                 panel={ring && tuning ? <RingLightPanel light={ringLight.value} onChange={ringLight.set} /> : null}
               />
@@ -562,7 +563,7 @@ export function CameraCapture({
             </>
           )}
         </View>
-        <Text style={styles.timer}>{words}</Text>
+        {words ? <Text style={styles.timer}>{words}</Text> : null}
         {modes && !recording && (
           <View style={styles.modes}>
             {(
@@ -577,6 +578,7 @@ export function CameraCapture({
             ))}
           </View>
         )}
+        {ruler}
         <View style={[styles.controls, { paddingBottom: spacing.lg + (bottomInset ?? insets.bottom) }]}>
           <View style={styles.side}>
             {many && shots.length ? (
@@ -624,6 +626,30 @@ export function CameraCapture({
       <SoundSheet visible={choosing} current={sound} onClose={() => setChoosing(false)} onPick={setSound} />
     </View>
   );
+}
+
+/** «اضغط للصورة…» is for the first few times only. */
+const HINT_KEY = 'kayf.camera.hint';
+const HINT_TIMES = 4;
+let hinted: Promise<boolean> | null = null;
+function useHint() {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    // Once per launch, whichever camera screen is first.
+    hinted ??= AsyncStorage.getItem(HINT_KEY)
+      .then((v) => {
+        const n = Number(v) || 0;
+        if (n < HINT_TIMES) void AsyncStorage.setItem(HINT_KEY, String(n + 1)).catch(() => undefined);
+        return n < HINT_TIMES;
+      })
+      .catch(() => false);
+    let live = true;
+    void hinted.then((v) => live && setShow(v));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return show;
 }
 
 /** «مربعات»: thirds, to keep the photo straight. Never on the photo itself. */

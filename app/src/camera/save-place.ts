@@ -29,14 +29,8 @@ export async function saveShot(engine: ChatEngine, p: Picked, at = Date.now()): 
   const place = savePlace(engine);
   if (place !== 'memories') await toAlbum(engine.userId, p, at);
   if (place === 'album') return place;
-  try {
-    await engine.memories.add(p, at);
-    return place;
-  } catch (e) {
-    // No network: the copy in the album is safe, so it isn't a failure.
-    if (place === 'both') return 'album';
-    throw e;
-  }
+  await engine.memories.add(p, at);
+  return place;
 }
 
 async function toAlbum(userId: string, p: Picked, at: number) {

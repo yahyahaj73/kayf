@@ -12,7 +12,7 @@ import { alignRight, colors, radius, spacing } from '@/theme';
  * (only his key file + password open it).
  */
 export function ServerBackup() {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -44,7 +44,7 @@ export function ServerBackup() {
 
   return (
     <View style={styles.card}>
-      <Text style={styles.title}>نسخة احتياطية للسيرفر</Text>
+      <Text style={styles.title}>اكتب كلمة مرور حسابك وينزل لك ملف مشفّر. ما يفتحه إلا ملف مفتاحك.</Text>
       {open ? (
         <>
           <TextInput

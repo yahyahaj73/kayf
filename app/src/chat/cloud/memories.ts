@@ -9,10 +9,30 @@ import type { Memory } from '../engine/memories';
  * «ذكرياتي» on the server (cloud chats): every device of the account sees
  * them. Each one is downloaded to the phone once (`local` is '' until then).
  */
+const QUEUE = 'cmemout';
+const RETRY_MS = 15_000;
+
+interface Waiting {
+  id: string;
+  at: number;
+  kind: 'image' | 'video';
+  mime: string;
+  width?: number;
+  height?: number;
+  duration?: number;
+  local: string;
+  /** Uploaded already; only the entry is missing. */
+  fileId?: string;
+}
+
 export class CloudMemoryStore {
   private items: (Memory & { fileId: string | null })[] = [];
   private local = new Map<string, string>();
   private fetching = new Set<string>();
+  /** Saved here, still on their way to the server (survives closing the app). */
+  private waiting: Waiting[] = [];
+  private sending = false;
+  private again: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly userId: string,
@@ -24,6 +44,7 @@ export class CloudMemoryStore {
     for (const { key, value } of await this.kv.list<string>('cml:')) this.local.set(key.slice(4), value);
     const cached = await this.kv.get<CloudMemory[]>('cmem');
     if (cached) this.set(cached);
+    this.waiting = (await this.kv.get<Waiting[]>(QUEUE)) ?? [];
   }
 
   private set(list: CloudMemory[]) {
@@ -68,48 +89,82 @@ export class CloudMemoryStore {
     } catch {
       /* offline */
     }
+    void this.send();
   }
 
   list(): Memory[] {
-    return [...this.items].sort((a, b) => b.at - a.at);
+    const waiting = this.waiting.map((w) => ({ ...w, waiting: true }));
+    return [...waiting, ...this.items].sort((a, b) => b.at - a.at);
   }
 
   get(id: string) {
-    return this.items.find((m) => m.id === id) ?? null;
+    return this.list().find((m) => m.id === id) ?? null;
   }
 
-  async add(p: Picked, at = Date.now()): Promise<Memory> {
-    const local = await keepPicked(this.userId, `mem-new-${at}`, p);
-    const fileId = await uploadCloudLocal(local, p.info.mime);
-    const kind = p.info.kind === 'video' ? 'video' : 'image';
-    const { id } = await cloudApi.addMemory({
-      kind,
-      fileId,
-      mime: p.info.mime,
-      width: p.info.width,
-      height: p.info.height,
-      duration: p.info.duration,
-      at,
-    });
-    this.local.set(id, local);
-    await this.kv.set(`cml:${id}`, local);
-    const m = {
+  /** Kept on the phone at once; the upload goes on by itself. */
+  async add(p: Picked, at = Date.now()): Promise<void> {
+    const id = `new-${at}-${Math.round(Math.random() * 1e6)}`;
+    const local = await keepPicked(this.userId, `mem-${id}`, p);
+    const { mime, width, height, duration } = p.info;
+    this.waiting.push({
       id,
       at,
-      kind,
-      mime: p.info.mime,
-      width: p.info.width,
-      height: p.info.height,
-      duration: p.info.duration,
+      kind: p.info.kind === 'video' ? 'video' : 'image',
+      mime,
+      width,
+      height,
+      duration,
       local,
-      fileId,
-    } as const;
-    this.items = [m, ...this.items];
+    });
+    await this.keepQueue();
     this.changed();
-    return m;
+    void this.send();
+  }
+
+  private keepQueue() {
+    return this.kv.set(QUEUE, this.waiting);
+  }
+
+  /** One after another; what fails is tried again later, nothing is lost. */
+  private async send() {
+    if (this.sending) return;
+    this.sending = true;
+    if (this.again) clearTimeout(this.again);
+    this.again = null;
+    try {
+      while (this.waiting.length) {
+        const w = this.waiting[0]!;
+        if (!w.fileId) {
+          w.fileId = await uploadCloudLocal(w.local, w.mime);
+          await this.keepQueue();
+        }
+        const { kind, mime, width, height, duration, at, local, fileId } = w;
+        const { id } = await cloudApi.addMemory({ kind, fileId, mime, width, height, duration, at });
+        this.local.set(id, local);
+        await this.kv.set(`cml:${id}`, local);
+        const gone = !this.waiting.includes(w); // deleted while it was sent
+        this.waiting = this.waiting.filter((x) => x !== w);
+        await this.keepQueue();
+        if (gone) void cloudApi.deleteMemory(id).catch(() => undefined);
+        else if (!this.items.some((m) => m.id === id))
+          this.items = [{ id, at, kind, mime, width, height, duration, local, fileId }, ...this.items];
+        this.changed();
+      }
+    } catch {
+      this.again = setTimeout(() => void this.send(), RETRY_MS);
+    } finally {
+      this.sending = false;
+    }
   }
 
   async remove(id: string) {
+    const w = this.waiting.find((x) => x.id === id);
+    if (w) {
+      this.waiting = this.waiting.filter((x) => x !== w);
+      await this.keepQueue();
+      this.changed();
+      return;
+    }
     await cloudApi.deleteMemory(id).catch(() => undefined);
     this.items = this.items.filter((m) => m.id !== id);
     this.changed();

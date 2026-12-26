@@ -31,6 +31,20 @@ export async function writeChunks(
   }
 }
 
+/** One piece of a big file (null: deleted meanwhile). */
+export async function readChunk(
+  kind: Kind,
+  id: string,
+  idx: number,
+): Promise<Buffer | null> {
+  const { table, key } = TABLES[kind];
+  const r = await pool.query<{ data: Buffer }>(
+    `SELECT data FROM ${table} WHERE ${key} = $1 AND idx = $2`,
+    [id, idx],
+  );
+  return r.rows[0]?.data ?? null;
+}
+
 /** Reads the pieces back one at a time (never asks Postgres for the whole file at once). */
 export async function readChunks(
   kind: Kind,

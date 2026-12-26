@@ -109,7 +109,7 @@ export default function CameraTab() {
                   setCaptured(null);
                   setToast(SAVED_TEXT[place]);
                 } catch {
-                  setToast('تعذّر الحفظ، تأكد من النت');
+                  setToast('تعذّر الحفظ، حاول مرة ثانية');
                 } finally {
                   setSaving(false);
                 }
@@ -146,7 +146,7 @@ export default function CameraTab() {
                   setMany(null);
                   setToast(SAVED_TEXT[place]);
                 } catch {
-                  setToast('تعذّر الحفظ، تأكد من النت');
+                  setToast('تعذّر الحفظ، حاول مرة ثانية');
                 } finally {
                   setSaving(false);
                 }

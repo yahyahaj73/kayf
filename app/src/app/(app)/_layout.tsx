@@ -66,6 +66,7 @@ export default function AppLayout() {
           <Stack.Screen name="wallpaper" options={{ title: 'خلفية المحادثات' }} />
           <Stack.Screen name="admin" options={{ title: 'لوحة التحكم' }} />
           <Stack.Screen name="app-updates" options={{ title: 'تحديثات التطبيق' }} />
+          <Stack.Screen name="owner/[tool]" options={{ title: '' }} />
           <Stack.Screen name="download-link" options={{ title: 'رابط تحميل التطبيق' }} />
           <Stack.Screen name="account" options={{ title: 'الحساب' }} />
           <Stack.Screen name="friend/[id]" options={{ title: '' }} />

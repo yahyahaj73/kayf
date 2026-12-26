@@ -1,4 +1,4 @@
-import { readChunks } from "../../db/chunks";
+import { CHUNK_BYTES, readChunk, readChunks } from "../../db/chunks";
 import { query, queryOne } from "../../db/pool";
 import { notFound } from "../../lib/http-error";
 import { COLUMNS, ReleaseRow } from "./releases.model";
@@ -66,21 +66,57 @@ export async function recordInstalled(isOwner: boolean, versionCode: number) {
   return { verified: r.length > 0 };
 }
 
-/** APK bytes of an offered release (cached; it is requested often). */
+/** May this person download it, and what it is. */
 export async function offeredApk(
   id: string,
   isOwner: boolean,
-): Promise<{ data: Buffer; sha256: string }> {
-  const r = await queryOne<{ sha256: string }>(
-    `SELECT sha256 FROM app_releases
-      WHERE id = $1 AND (status = 'published' OR ($2 AND status IN ('testing', 'draft')))`,
+): Promise<{ sha256: string; size: number }> {
+  const r = await queryOne<{ sha256: string; size: number }>(
+    `SELECT sha256, size_bytes::int AS size FROM app_releases
+      WHERE id = $1 AND (status = 'published' OR ($2 AND status IN ('testing', 'draft')))
+        AND EXISTS (SELECT 1 FROM app_release_chunks c WHERE c.release_id = app_releases.id)`,
     [id, isOwner],
   );
   if (!r) throw notFound("RELEASE_NOT_FOUND");
-  if (apkCache?.id !== id) {
-    const data = await readChunks("release", id);
-    if (!data) throw notFound("RELEASE_NOT_FOUND");
-    apkCache = { id, data };
+  return r;
+}
+
+/** Kept in memory once it was read: the next phones don't wait for the database. */
+export async function warmApk(id: string) {
+  if (apkCache?.id === id) return;
+  const data = await readChunks("release", id);
+  if (data) apkCache = { id, data };
+}
+
+/**
+ * The bytes start..end, piece by piece as they come out of the database (the
+ * next one is already on its way): the download starts at once.
+ */
+export async function* apkBytes(id: string, start: number, end: number) {
+  if (apkCache?.id === id) {
+    const step = 256 * 1024;
+    for (let i = start; i <= end; i += step)
+      yield apkCache.data.subarray(i, Math.min(end + 1, i + step));
+    return;
   }
-  return { data: apkCache.data, sha256: r.sha256 };
+  const last = Math.floor(end / CHUNK_BYTES);
+  let idx = Math.floor(start / CHUNK_BYTES);
+  const ahead: Promise<Buffer | null>[] = [];
+  const fill = () => {
+    while (ahead.length < 3 && idx + ahead.length <= last) {
+      const p = readChunk("release", id, idx + ahead.length);
+      p.catch(() => undefined); // reported when its turn comes
+      ahead.push(p);
+    }
+  };
+  for (fill(); ahead.length; fill()) {
+    const piece = await ahead.shift()!;
+    if (!piece) throw new Error("the build was deleted while downloading");
+    const at = idx * CHUNK_BYTES;
+    yield piece.subarray(
+      Math.max(0, start - at),
+      Math.min(piece.length, end + 1 - at),
+    );
+    idx += 1;
+  }
 }

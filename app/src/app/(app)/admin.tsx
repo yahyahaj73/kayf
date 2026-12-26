@@ -1,15 +1,12 @@
 import { useCallback, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Redirect, router, useFocusEffect } from 'expo-router';
+import { Redirect, useFocusEffect } from 'expo-router';
 import { AdminUser, MemberStatus, adminApi } from '@/api/endpoints';
 import { useAuth } from '@/auth/AuthProvider';
 import { Avatar } from '@/components/Avatar';
 import { DeviceRefs } from '@/components/admin/DeviceRefs';
 import { TempPasswordSheet } from '@/components/admin/TempPasswordSheet';
-import { CallsUsage } from '@/components/admin/CallsUsage';
-import { ServerBackup } from '@/components/admin/ServerBackup';
-import { StorageUsage } from '@/components/admin/StorageUsage';
 import { Button } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
 import { Screen } from '@/components/Screen';
@@ -122,16 +119,6 @@ export default function AdminScreen() {
 
   return (
     <Screen edges={['bottom']}>
-      <StorageUsage />
-      <ServerBackup />
-      <CallsUsage />
-      <Button
-        title="مكتبة الأصوات"
-        variant="secondary"
-        icon="musical-notes"
-        onPress={() => router.push('/sounds-library')}
-        style={{ marginBottom: spacing.md }}
-      />
       <View style={styles.tabs}>
         {TABS.map((t) => (
           <Pressable

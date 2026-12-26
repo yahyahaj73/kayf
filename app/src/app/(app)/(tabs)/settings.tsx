@@ -76,7 +76,7 @@ export default function SettingsScreen() {
           <Section>
             <ListRow
               title="لوحة التحكم"
-              subtitle="الأعضاء والتخزين والمكالمات"
+              subtitle="الأعضاء والبحث عنهم"
               icon="shield-checkmark"
               iconColor={colors.warning}
               badge={pending}
@@ -95,6 +95,34 @@ export default function SettingsScreen() {
               icon="qr-code"
               iconColor={colors.warning}
               onPress={() => router.push('/download-link')}
+            />
+            <ListRow
+              title="النسخة الاحتياطية"
+              subtitle="نسخة مشفّرة من السيرفر كامل"
+              icon="shield"
+              iconColor={colors.warning}
+              onPress={() => router.push('/owner/backup')}
+            />
+            <ListRow
+              title="مكتبة الأصوات"
+              subtitle="اللي تضيفه يطلع لكل الأعضاء"
+              icon="musical-notes"
+              iconColor={colors.warning}
+              onPress={() => router.push('/sounds-library')}
+            />
+            <ListRow
+              title="تخزين الوسائط"
+              subtitle="مساحة السيرفر وتفضيتها"
+              icon="server"
+              iconColor={colors.warning}
+              onPress={() => router.push('/owner/storage')}
+            />
+            <ListRow
+              title="استهلاك المكالمات"
+              subtitle="من الحد المجاني هذا الشهر"
+              icon="call"
+              iconColor={colors.warning}
+              onPress={() => router.push('/owner/calls')}
             />
           </Section>
         )}

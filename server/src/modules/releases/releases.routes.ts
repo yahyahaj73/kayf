@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { createHash, timingSafeEqual } from "crypto";
 import express, { NextFunction, Request, Response, Router } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -104,6 +106,7 @@ adminReleasesRouter.post(
     res.json({
       release: await releases.publish(id, body.mandatory, body.notes),
     });
+    void releases.warmApk(id).catch(() => undefined);
   }),
 );
 
@@ -112,6 +115,7 @@ adminReleasesRouter.post(
   asyncHandler(async (req, res) => {
     const { id } = parse(idParam, req.params);
     res.json({ release: await releases.publishForTesting(id) });
+    void releases.warmApk(id).catch(() => undefined);
   }),
 );
 
@@ -209,8 +213,18 @@ publicReleasesRouter.get(
   optionalAuth,
   asyncHandler(async (req, res) => {
     const { id } = parse(idParam, req.params);
-    const { data, sha256 } = await releases.offeredApk(id, isOwner(req));
-    const total = data.length;
+    const { sha256, size: total } = await releases.offeredApk(id, isOwner(req));
+    const send = async (start: number, end: number) => {
+      if (req.method === "HEAD") return void res.end();
+      await pipeline(
+        Readable.from(releases.apkBytes(id, start, end)),
+        res,
+      ).catch(
+        () => res.destroy(), // the phone went away, or the build was deleted
+      );
+      // The next phone gets it from memory.
+      void releases.warmApk(id).catch(() => undefined);
+    };
     const etag = `"${sha256}"`;
 
     res.setHeader("Content-Type", "application/vnd.android.package-archive");
@@ -239,13 +253,10 @@ publicReleasesRouter.get(
       res.status(206);
       res.setHeader("Content-Range", `bytes ${start}-${end}/${total}`);
       res.setHeader("Content-Length", String(end - start + 1));
-      res.end(
-        req.method === "HEAD" ? undefined : data.subarray(start, end + 1),
-      );
-      return;
+      return send(start, end);
     }
 
     res.setHeader("Content-Length", String(total));
-    res.end(req.method === "HEAD" ? undefined : data);
+    await send(0, total - 1);
   }),
 );

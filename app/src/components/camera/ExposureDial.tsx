@@ -1,10 +1,41 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import type { useExposure } from '@/camera/useExposure';
+import type { Focus, useExposure } from '@/camera/useExposure';
 import { colors } from '@/theme';
 
 const BOX = 76;
 const LINE = 150;
+
+const TONE: Record<Focus, string> = { busy: '#fff', sharp: '#4ADE80', soft: '#fff', fixed: 'transparent' };
+
+/** Shrinks onto the spot while the camera focuses, green once it is sharp. */
+function FocusBox({ x, y, focus }: { x: number; y: number; focus: Focus }) {
+  const size = useRef(new Animated.Value(1.5)).current;
+  const busy = focus === 'busy';
+  useEffect(() => {
+    const run = busy
+      ? Animated.loop(
+          Animated.sequence([
+            Animated.timing(size, { toValue: 1.1, duration: 260, useNativeDriver: true }),
+            Animated.timing(size, { toValue: 1.25, duration: 260, useNativeDriver: true }),
+          ]),
+        )
+      : Animated.spring(size, { toValue: 1, useNativeDriver: true });
+    run.start();
+    return () => run.stop();
+  }, [busy, size]);
+  return (
+    <Animated.View
+      style={[
+        styles.box,
+        { left: x - BOX / 2, top: y - BOX / 2, borderColor: TONE[focus], transform: [{ scale: size }] },
+      ]}
+      pointerEvents="none"
+      accessibilityLabel={focus === 'sharp' ? 'واضح' : undefined}
+    />
+  );
+}
 
 /** The square where the finger touched, the sun on its line, the value and 🔒. */
 export function ExposureDial({ e, width }: { e: ReturnType<typeof useExposure>; width: number }) {
@@ -24,13 +55,7 @@ export function ExposureDial({ e, width }: { e: ReturnType<typeof useExposure>; 
   const side = left ? e.spot.x - BOX / 2 - 40 : e.spot.x + BOX / 2 + 8;
   return (
     <View style={[StyleSheet.absoluteFill, styles.ltr]} pointerEvents="box-none">
-      <View
-        style={[
-          styles.box,
-          { left: e.spot.x - BOX / 2, top: e.spot.y - BOX / 2, borderColor: e.locked ? '#FACC15' : '#fff' },
-        ]}
-        pointerEvents="none"
-      />
+      <FocusBox key={`${e.spot.x}-${e.spot.y}`} x={e.spot.x} y={e.spot.y} focus={e.focus} />
       {e.available ? (
         <View style={[styles.line, { left: side, top: e.spot.y - LINE / 2 }]} pointerEvents="none">
           <View style={styles.dots} />
@@ -65,7 +90,7 @@ const shadow = { textShadowColor: 'rgba(0,0,0,0.7)', textShadowRadius: 4 } as co
 const styles = StyleSheet.create({
   // Real pixels, not mirrored.
   ltr: { direction: 'ltr' },
-  box: { position: 'absolute', width: BOX, height: BOX, borderWidth: 1.5, borderRadius: 10 },
+  box: { position: 'absolute', width: BOX, height: BOX, borderWidth: 2, borderRadius: 10 },
   line: { position: 'absolute', width: 32, height: LINE, alignItems: 'center' },
   dots: { width: 0, height: LINE, borderLeftWidth: 2, borderStyle: 'dotted', borderColor: 'rgba(255,255,255,0.8)' },
   sun: { position: 'absolute', width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },

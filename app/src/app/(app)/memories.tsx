@@ -51,6 +51,15 @@ function Tile({ m, onPress }: { m: Memory; onPress: () => void }) {
       ) : (
         <Ionicons name="videocam" size={28} color={colors.textMuted} />
       )}
+      {m.waiting ? (
+        <Ionicons
+          name="cloud-upload-outline"
+          size={18}
+          color="#fff"
+          style={styles.waiting}
+          accessibilityLabel="تنرفع للسيرفر"
+        />
+      ) : null}
       {m.kind === 'video' && (
         <Text style={styles.dur}>
           {m.duration ? `${Math.floor(m.duration / 60)}:${String(m.duration % 60).padStart(2, '0')}` : ''}
@@ -165,6 +174,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
+  waiting: { position: 'absolute', top: 4, start: 6 },
   dur: { position: 'absolute', bottom: 4, end: 6, color: '#fff', fontSize: 12, fontWeight: '700' },
   viewer: { flex: 1, backgroundColor: '#000' },
   media: { flex: 1 },

@@ -17,6 +17,8 @@ export interface Memory {
   height?: number;
   duration?: number;
   local: string;
+  /** On this phone, still on its way to the server. */
+  waiting?: boolean;
 }
 
 export class MemoryStore {

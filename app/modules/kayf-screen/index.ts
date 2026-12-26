@@ -39,8 +39,10 @@ interface KayfScreenNative {
   /** The rest acts on the camera that is open; nothing happens without one. */
   setZoom(front: boolean, ratio: number): void;
   setExposure(front: boolean, ev: number): void;
-  /** A point of the preview (dp): focus and light for it. */
-  focusAt(front: boolean, x: number, y: number): void;
+  /** Focuses on a point of the preview (dp) and says how it went. The light isn't touched. */
+  focusOn?(front: boolean, x: number, y: number): Promise<'sharp' | 'soft' | 'fixed'>;
+  /** Focus by itself again (the light stays as it is). */
+  freeFocus?(front: boolean): void;
   lockExposure(front: boolean, on: boolean): void;
   autoExposure(front: boolean): void;
   stabilize(front: boolean, mode: 'off' | 'normal' | 'strong'): void;

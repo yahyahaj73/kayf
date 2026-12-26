@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Vibration } from 'react-native';
 import { KayfScreen, type CameraInfo } from '@modules/kayf-screen';
 
 /** The dial goes away after this long without a touch (a lock stays). */
@@ -6,16 +7,22 @@ const DIAL_MS = 3500;
 /** Dragging this far goes from the middle to the brightest / darkest. */
 const TRAVEL = 170;
 
+/** busy: looking · sharp: it is · soft: the phone couldn't · fixed: this lens has no focus. */
+export type Focus = 'busy' | 'sharp' | 'soft' | 'fixed';
+
 /**
- * Brightness like the phone's own camera: touch = focus and light for that
- * spot, drag up / down = brighter / darker, 🔒 = stays like that whatever comes
- * in front of the camera. Unlocked, it is automatic again once the camera is
- * pointed at something else.
+ * Touch = focus on that spot, and nothing else: the light stays automatic for the
+ * whole picture. Drag up / down = brighter / darker, 🔒 = the light stays like
+ * that whatever comes in front of the camera. Focus and light are automatic
+ * again once the camera is pointed at something else.
  */
 export function useExposure(front: boolean, info: CameraInfo) {
   const [spot, setSpot] = useState<{ x: number; y: number } | null>(null);
   const [ev, setEv] = useState(0);
   const [locked, setLocked] = useState(false);
+  /** What the camera answered for the touched spot. */
+  const [focus, setFocus] = useState<Focus>('busy');
+  const asked = useRef(0);
   const evRef = useRef(0);
   const from = useRef(0);
   const lockedRef = useRef(false);
@@ -41,11 +48,15 @@ export function useExposure(front: boolean, info: CameraInfo) {
     KayfScreen?.watchMotion?.(false);
     KayfScreen?.autoExposure?.(front);
   }
+  const frontRef = useRef(front);
+  frontRef.current = front;
   const autoRef = useRef(auto);
   autoRef.current = auto;
 
   useEffect(() => {
-    const sub = KayfScreen?.addListener('onCameraMoved', () => !lockedRef.current && autoRef.current());
+    const sub = KayfScreen?.addListener('onCameraMoved', () =>
+      lockedRef.current ? KayfScreen?.freeFocus?.(frontRef.current) : autoRef.current(),
+    );
     return () => {
       sub?.remove();
       if (hide.current) clearTimeout(hide.current);
@@ -55,15 +66,16 @@ export function useExposure(front: boolean, info: CameraInfo) {
 
   /** `digital`: the preview is enlarged this much, around the middle (cx, cy). */
   function touch(x: number, y: number, digital: number, cx: number, cy: number) {
-    if (lockedRef.current) {
-      // Locked: only shows the dial again (🔒 opens it).
-      setSpot((s) => s ?? { x, y });
-      return stay();
-    }
     setSpot({ x, y });
-    value(0);
-    KayfScreen?.setExposure?.(front, 0);
-    KayfScreen?.focusAt?.(front, cx + (x - cx) / digital, cy + (y - cy) / digital);
+    setFocus('busy');
+    const n = (asked.current += 1);
+    void KayfScreen?.focusOn?.(front, cx + (x - cx) / digital, cy + (y - cy) / digital)
+      .catch(() => 'soft' as const)
+      .then((r) => {
+        if (n !== asked.current) return; // another spot was touched meanwhile
+        setFocus(r);
+        if (r === 'sharp') Vibration.vibrate(12);
+      });
     KayfScreen?.watchMotion?.(true);
     stay();
   }
@@ -87,7 +99,6 @@ export function useExposure(front: boolean, info: CameraInfo) {
     if (lockedRef.current) return auto();
     lockedRef.current = true;
     setLocked(true);
-    KayfScreen?.watchMotion?.(false);
     KayfScreen?.lockExposure?.(front, true);
     stay();
   }
@@ -101,6 +112,7 @@ export function useExposure(front: boolean, info: CameraInfo) {
 
   return {
     spot,
+    focus,
     ev,
     locked,
     available,

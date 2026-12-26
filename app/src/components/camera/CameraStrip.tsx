@@ -15,20 +15,17 @@ export interface StripTool {
 
 /**
  * The tools down the right side: flip,
- * flash under it, sounds, zoom, then an arrow that opens the rest with their names.
+ * flash under it, sounds, then an arrow that opens the rest with their names.
  */
 export function CameraStrip({
   top,
   main,
-  zoom,
   more,
   panel,
 }: {
   /** Above the tools: back / close. */
   top?: ReactNode;
   main: StripTool[];
-  /** Under the main tools: the zoom, which opens its own strip. */
-  zoom?: ReactNode;
   more: StripTool[];
   /** Beside the tools (the ring light's sliders). */
   panel?: ReactNode;
@@ -59,7 +56,6 @@ export function CameraStrip({
       <View style={styles.column} pointerEvents="box-none">
         {top ? <View style={styles.round0}>{top}</View> : null}
         {main.map(row)}
-        {zoom}
         {open ? more.map(row) : null}
         {more.length ? (
           <Pressable

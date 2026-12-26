@@ -90,12 +90,15 @@ class KayfScreenModule : Module() {
     AsyncFunction("cameraState") { camera.state() }.runOnQueue(Queues.MAIN)
     Function("setZoom") { front: Boolean, ratio: Double -> onCamera { camera.zoom(front, ratio.toFloat()) } }
     Function("setExposure") { front: Boolean, ev: Double -> onCamera { camera.exposure(front, ev) } }
-    Function("focusAt") { front: Boolean, x: Double, y: Double ->
-      onCamera {
+    AsyncFunction("focusOn") { front: Boolean, x: Double, y: Double, promise: Promise ->
+      try {
         val d = appContext.reactContext?.resources?.displayMetrics?.density ?: 1f
-        camera.focus(front, x.toFloat() * d, y.toFloat() * d)
+        camera.focus(front, x.toFloat() * d, y.toFloat() * d) { promise.resolve(it) }
+      } catch (_: Exception) {
+        promise.resolve("soft")
       }
-    }
+    }.runOnQueue(Queues.MAIN)
+    Function("freeFocus") { front: Boolean -> onCamera { camera.freeFocus(front) } }
     Function("lockExposure") { front: Boolean, on: Boolean -> onCamera { camera.lock(front, on) } }
     Function("autoExposure") { front: Boolean -> onCamera { camera.auto(front) } }
     Function("stabilize") { front: Boolean, mode: String -> onCamera { camera.stabilize(front, mode) } }

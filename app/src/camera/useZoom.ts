@@ -43,13 +43,6 @@ export function useZoom(front: boolean) {
     KayfScreen?.setZoom?.(front, Math.min(next, info.maxZoom));
   }
 
-  /** «1 · 5 · 10 · 50 · 100»: as far as this phone goes, ending at its own maximum. */
-  const stops = useMemo(() => {
-    const all = [...(min < 0.95 ? [min] : []), 1, 5, 10, 50, 100].filter((z) => z <= max * 1.001);
-    if (max > all[all.length - 1]! * 1.2) all.push(max);
-    return all.length > 1 ? all : [];
-  }, [min, max]);
-
   return {
     info,
     min,
@@ -61,7 +54,6 @@ export function useZoom(front: boolean) {
     again: () => KayfScreen?.setZoom?.(front, Math.min(now.current, info.maxZoom)),
     digital: digitalOf(zoom),
     digitalNow: () => digitalOf(now.current),
-    stops,
     /** expo-camera's own number (0..1 of the maximum), so it opens at the same zoom. */
     share: Math.min(1, Math.max(1, zoom) / Math.max(1, info.maxZoom)),
   };

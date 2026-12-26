@@ -28,6 +28,7 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -210,16 +211,41 @@ class CameraControls(private val activity: () -> Activity?) {
     )
   }
 
-  /** Focus and light for this point of the preview (px). It stays until `auto`. */
-  fun focus(front: Boolean, x: Float, y: Float) {
-    val c = camera(front) ?: return
-    val view = preview() ?: return
-    val point = view.meteringPointFactory.createPoint(x, y)
-    c.cameraControl.startFocusAndMetering(
-      FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
-        .setAutoCancelDuration(10, TimeUnit.MINUTES)
-        .build(),
-    )
+  /**
+   * Focus only (not the light) on this point of the preview (px); it stays until
+   * `freeFocus` / `auto`. Answers "sharp", "soft" (after a second try with a bigger
+   * spot) or "fixed" (this lens can't focus).
+   */
+  fun focus(front: Boolean, x: Float, y: Float, done: (String) -> Unit) {
+    val c = camera(front) ?: return done("soft")
+    val view = preview() ?: return done("soft")
+    val run = ++focusRun
+    fun look(size: Float, last: Boolean) {
+      val action = FocusMeteringAction.Builder(
+        view.meteringPointFactory.createPoint(x, y, size),
+        FocusMeteringAction.FLAG_AF,
+      ).setAutoCancelDuration(10, TimeUnit.MINUTES).build()
+      if (!c.cameraInfo.isFocusMeteringSupported(action)) return done("fixed")
+      val answer = c.cameraControl.startFocusAndMetering(action)
+      answer.addListener({
+        val sharp = try { answer.get().isFocusSuccessful } catch (_: Exception) { false }
+        when {
+          sharp -> done("sharp")
+          // Another spot was touched meanwhile: that one goes on.
+          last || run != focusRun -> done("soft")
+          else -> look(0.25f, true)
+        }
+      }, ContextCompat.getMainExecutor(view.context))
+    }
+    look(0.12f, false)
+  }
+
+  private var focusRun = 0
+
+  /** Focus by itself again; the light stays. */
+  fun freeFocus(front: Boolean) {
+    focusRun++
+    camera(front)?.cameraControl?.cancelFocusAndMetering()
   }
 
   fun lock(front: Boolean, on: Boolean) {
@@ -237,6 +263,7 @@ class CameraControls(private val activity: () -> Activity?) {
     locked = false
     apply(front)
     val c = camera(front) ?: return
+    focusRun++
     c.cameraControl.cancelFocusAndMetering()
     if (c.cameraInfo.exposureState.isExposureCompensationSupported) c.cameraControl.setExposureCompensationIndex(0)
   }
