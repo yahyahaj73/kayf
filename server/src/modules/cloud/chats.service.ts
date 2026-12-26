@@ -119,7 +119,9 @@ export const pair = (a: string, b: string): [string, string] =>
 function tidy({ sticker, emojis, reactions, ...b }: Body) {
   const known = emojis?.flatMap((x) => {
     const ref = emojiRef(x.id);
-    return ref ? [{ ...x, kind: ref.kind, pack: ref.pack, tint: ref.tint }] : [];
+    return ref
+      ? [{ ...x, kind: ref.kind, pack: ref.pack, tint: ref.tint }]
+      : [];
   });
   const felt = Object.entries(reactions ?? {}).map(([user, r]) => {
     const ref = r.id ? emojiRef(r.id) : undefined;
