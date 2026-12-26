@@ -1,5 +1,8 @@
-import { Text } from 'react-native';
-import { AdminRelease, adminReleasesApi } from '@/api/endpoints';
+import { useState } from 'react';
+import { Platform, Text } from 'react-native';
+import { ApiError } from '@/api/client';
+import { AdminRelease, adminReleasesApi, updatesApi } from '@/api/endpoints';
+import { saveRemote } from '@/api/remote-file';
 import { Button } from '@/components/Button';
 import { confirm } from '@/lib/confirm';
 import { releaseStyles as s } from './ReleaseCard';
@@ -15,6 +18,25 @@ export interface ReleaseActionContext {
 export function ReleaseActions({ r, ctx }: { r: AdminRelease; ctx: ReleaseActionContext }) {
   const { run, publish } = ctx;
   const usable = r.hasFile && r.signed;
+  const [saving, setSaving] = useState(false);
+
+  // In the browser: the file itself, for a first install by hand (only the owner gets it).
+  const download = Platform.OS === 'web' && usable && (
+    <Button
+      title="تنزيل التطبيق"
+      icon="download-outline"
+      style={s.full}
+      loading={saving}
+      onPress={async () => {
+        setSaving(true);
+        await run(async () => {
+          const saved = await saveRemote(updatesApi.apkPath(r.id), `Kayf-${r.versionName}.apk`);
+          if (!saved) throw new ApiError(0, 'DOWNLOAD_FAILED');
+        }, 'نزل الملف. افتحه من التنزيلات.');
+        setSaving(false);
+      }}
+    />
+  );
 
   if (r.status === 'published') {
     return (
@@ -44,6 +66,7 @@ export function ReleaseActions({ r, ctx }: { r: AdminRelease; ctx: ReleaseAction
   if (r.status === 'testing') {
     return (
       <>
+        {download}
         {!r.ownerVerifiedAt && (
           <Text style={s.hint}>افتح «كيف» من جوالك وثبّت التحديث. بعد ما يشتغل، يفتح النشر الإجباري تلقائياً.</Text>
         )}
@@ -63,6 +86,7 @@ export function ReleaseActions({ r, ctx }: { r: AdminRelease; ctx: ReleaseAction
   if (r.status === 'draft') {
     return (
       <>
+        {download}
         {/* A newer test replaces the one in testing (that one goes to the archive). */}
         <Button
           title="نشر تجريبي للمالك"

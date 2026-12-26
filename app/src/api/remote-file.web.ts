@@ -27,6 +27,21 @@ export function remoteFile(path: string, name: string): Promise<string | null> {
   return p;
 }
 
+/** Saves a file of the server to the phone's downloads, fetched signed in. */
+export async function saveRemote(path: string, fileName: string): Promise<boolean> {
+  const r = await get(path);
+  if (!r) return false;
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return true;
+}
+
 /** An animation's JSON. */
 export async function remoteText(path: string, _name: string): Promise<string | null> {
   const r = await get(path);

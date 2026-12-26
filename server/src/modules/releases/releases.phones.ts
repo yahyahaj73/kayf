@@ -73,7 +73,7 @@ export async function offeredApk(
 ): Promise<{ data: Buffer; sha256: string }> {
   const r = await queryOne<{ sha256: string }>(
     `SELECT sha256 FROM app_releases
-      WHERE id = $1 AND (status = 'published' OR ($2 AND status = 'testing'))`,
+      WHERE id = $1 AND (status = 'published' OR ($2 AND status IN ('testing', 'draft')))`,
     [id, isOwner],
   );
   if (!r) throw notFound("RELEASE_NOT_FOUND");

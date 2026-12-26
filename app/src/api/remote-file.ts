@@ -38,6 +38,11 @@ async function load(path: string, name: string, retried = false): Promise<string
   }
 }
 
+/** Only in the browser: the app installs updates by itself. */
+export async function saveRemote(_path: string, _fileName: string): Promise<boolean> {
+  return false;
+}
+
 /** An animation's JSON. */
 export async function remoteText(path: string, name: string): Promise<string | null> {
   const uri = await remoteFile(path, name);
