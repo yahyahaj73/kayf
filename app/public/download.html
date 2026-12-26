@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>تنزيل كيف</title><meta name="description" content="نزّل تطبيق كيف للمحادثات">
+<meta property="og:title" content="كيف"><meta property="og:description" content="تواصل أذكى .. بكل سهولة">
+<meta name="theme-color" content="#0E0B1A"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="كيف">
+<link rel="manifest" href="/manifest.json"><link rel="icon" href="/icons/icon-192.png"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#0E0B1A;color:#F3F0FF;font:17px/1.75 system-ui,sans-serif;padding:36px 18px 56px}
+main{max-width:480px;margin:auto}
+header{text-align:center;margin-bottom:26px}header img{width:92px;height:92px;border-radius:22px;display:block;margin:0 auto 12px}
+h1{font-size:34px;line-height:1.3;margin:0;color:#A98BFF}h2{font-size:20px;margin:0 0 14px}p{margin:0;color:#B9B2D6}
+.main{display:block;background:#7C4DFF;color:#fff;text-align:center;text-decoration:none;font-weight:700;font-size:19px;padding:15px;border-radius:16px}
+.main:active{background:#6A3DF0}:focus-visible{outline:3px solid #B79CFF;outline-offset:3px}
+.small{font-size:15px;text-align:center;margin-top:10px}
+ol{list-style:none;margin:28px 0 0;padding:0;counter-reset:n}
+li{counter-increment:n;display:grid;grid-template-columns:34px 1fr;gap:12px;padding:13px 0;border-top:1px solid #2A2346;align-items:start}
+li::before{content:counter(n);width:32px;height:32px;border-radius:50%;background:#2A2346;color:#C9B8FF;font-weight:700;display:grid;place-items:center;line-height:1}
+li svg{width:26px;height:26px;vertical-align:-6px;margin-inline:3px;color:#A98BFF}
+b{color:#fff}.note{margin-top:20px;font-size:15px}
+.other{display:block;margin:30px auto 0;background:none;border:0;color:#A98BFF;font:600 16px system-ui;padding:12px;text-decoration:underline;text-underline-offset:4px;cursor:pointer}
+</style></head><body><main>
+<header><img src="/icons/icon-192.png" alt=""><h1>كيف</h1><p>تواصل أذكى .. بكل سهولة</p></header>
+<section id="android" hidden>
+<h2>لجوالات أندرويد</h2>
+<p id="wait" role="status">لحظة، نجهّز الرابط…</p>
+<a id="get" class="main" hidden>تنزيل كيف</a><p id="info" class="small" hidden></p>
+<ol id="how" hidden>
+<li><span>اضغط <b>تنزيل كيف</b> وانتظر لين يخلص.</span></li>
+<li><span>افتح الملف من <b>التنزيلات</b>.</span></li>
+<li><span>إذا طلب إذن التثبيت من هذا المتصفح، اسمح له، ثم اضغط <b>تثبيت</b>.</span></li>
+<li><span>افتح كيف واضغط <b>إنشاء حساب</b>.</span></li>
+</ol>
+<p id="chrome" class="note" hidden>ما نزل الملف؟ افتح هذي الصفحة في Chrome. يحتاج أندرويد 10 أو أحدث.</p>
+</section>
+<section id="iphone" hidden>
+<h2>للآيفون</h2><p>كيف ينضاف لشاشتك من Safari، بدون متجر.</p>
+<ol>
+<li><span>افتح هذي الصفحة في <b>Safari</b>.</span></li>
+<li><span>اضغط زر المشاركة <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 9H6v12h12V9h-2M12 15V3M8.5 6.5 12 3l3.5 3.5"/></svg></span></li>
+<li><span>انزل واختر <b>إضافة إلى الشاشة الرئيسية</b> <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></svg></span></li>
+<li><span>افتح كيف من شاشتك واضغط <b>إنشاء حساب</b>.</span></li>
+</ol>
+<p class="note">عشان توصلك الإشعارات، افتحه من الشاشة الرئيسية ووافق عليها. تحتاج iOS 16.4 أو أحدث.</p>
+</section>
+<button id="other" class="other" type="button"></button>
+</main><script>(()=>{
+const $=(i)=>document.getElementById(i);
+// Opened from the iPhone's home screen: straight to the app.
+if(navigator.standalone||matchMedia('(display-mode: standalone)').matches){location.replace('/');return}
+let ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+const show=()=>{$('android').hidden=ios;$('iphone').hidden=!ios;$('other').textContent=ios?'عندي أندرويد':'عندي آيفون'};
+$('other').onclick=()=>{ios=!ios;show();scrollTo(0,0)};show();
+const later=(t)=>{$('wait').textContent=t};
+// Builds up to 1000 are the old app (another package): never offered here.
+fetch('/api/app/latest?versionCode=1000',{cache:'no-store',credentials:'omit'}).then((r)=>{if(!r.ok)throw 0;return r.json()}).then((j)=>{
+  const v=j.updateAvailable&&j.release;
+  if(!v||!/^[0-9a-f-]{36}$/.test(v.id)){later('نسخة أندرويد قريباً. ارجع لهذا الرابط بعدين.');return}
+  $('get').href='/api/app/releases/'+v.id+'/apk';
+  $('info').textContent='النسخة '+v.versionCode+' · '+Math.max(1,Math.round(v.sizeBytes/1048576))+' ميجا';
+  $('wait').hidden=true;for(const i of ['get','info','how','chrome'])$(i).hidden=false;
+}).catch(()=>later('تعذّر الاتصال. حدّث الصفحة بعد دقيقة.'));
+})()</script></body></html>
