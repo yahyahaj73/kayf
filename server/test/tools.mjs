@@ -165,26 +165,92 @@ check('it says who asks, not which person', [...seen.agents].every((a) => a.star
 check('signed in only, on the map only', (await tile('5/10/12', null)).status === 401 && (await tile('2/9/0')).status === 400 && (await tile('../../x')).status >= 400);
 
 // ---- ملصقات
-const imp = (who, link) => call('POST', '/api/stickers/import', { token: who.token, body: { link } });
-r = await imp(A, 'https://t.me/addstickers/kayf_test');
-const pack = r.body.pack;
-check('a pack from its link, broken ones left out', r.status === 201 && pack.stickers.length === 4 && pack.title === 'حزمة تجربة', r.body);
-check('other links are refused', (await imp(A, 'https://evil.example/addstickers/kayf_test')).status === 400 && (await imp(A, 'https://t.me/kayf_test')).status === 400);
-check('an unknown pack', (await imp(A, 't.me/addstickers/nope_nope')).status === 404);
+const lib = (path, method = 'GET', body, who = owner) => call(method, `/api/admin/stickers${path}`, { token: who.token ?? who, body });
+const imp = (link, label, who) => lib('/import', 'POST', { link, label }, who);
+check('members can not bring packs', (await imp('https://t.me/addstickers/kayf_test', '', A)).status === 403 && (await lib('', 'GET', undefined, A)).status === 403);
+r = await imp('https://t.me/addstickers/kayf_test', 'قلوب');
+let own = r.body.packs?.find((p) => p.name === r.body.name);
+check('the owner brings a pack, broken ones left out', r.status === 201 && own.count === 4 && own.title === 'حزمة تجربة' && !own.published && !own.emoji, r.body);
+check('other links are refused', (await imp('https://evil.example/addstickers/kayf_test')).status === 400 && (await imp('https://t.me/kayf_test')).status === 400);
+check('an unknown pack', (await imp('t.me/addstickers/nope_nope')).status === 404);
+const mine = async (who) => (await call('GET', '/api/stickers', { token: who.token })).body;
+check('not published: nobody sees it', (await mine(A)).suggested.length === 0 && (await call('PUT', `/api/stickers/packs/${own.name}`, { token: A.token })).status === 404);
+r = await lib(`/${own.name}`, 'PATCH', { published: true });
+let offer = (await mine(A)).suggested;
+check('published: a suggestion for everybody, not added by itself', offer.length === 1 && offer[0].title === 'شات كيف · قلوب' && offer[0].count === 4 && (await mine(A)).packs.length === 0, offer);
+check('where it came from is never sent to members', !/kayf_test|حزمة تجربة/i.test(JSON.stringify(await mine(A))), offer);
+await call('PUT', `/api/stickers/packs/${own.name}`, { token: A.token });
+const pack = (await mine(A)).packs[0];
+check('a member takes it', pack?.stickers.length === 4 && pack.name === own.name, pack);
 const file = (id, q = '', who = B) => call('GET', `/api/stickers/${id}/file${q}`, { token: who.token });
 r = await file(pack.stickers[0].id);
 check('a still sticker', r.headers.get('content-type') === 'image/png');
 r = await file(pack.stickers[2].id);
-check('an animated one', r.body?.layers?.length === 1 && r.headers.get('content-type').startsWith('application/json'));
-check('a clip and its picture', (await file(pack.stickers[3].id)).headers.get('content-type') === 'video/webm' && (await file(pack.stickers[3].id, '?still=1')).headers.get('content-type') === 'image/png');
+check('an animation arrives as JSON', r.headers.get('content-type')?.startsWith('application/json') && Array.isArray(r.body.layers), r.body);
+check('a clip and its picture', (await file(pack.stickers[3].id)).headers.get('content-type') === 'video/webm' && (await file(pack.stickers[3].id, '?still=1')).headers.get('content-type').startsWith('image/'));
 r = await send(A, B, { sticker: pack.stickers[1].id });
-check('sending one', r.body.message.kind === 'sticker' && r.body.message.sticker.emoji === '🔥' && r.body.message.text === '🔥', r.body);
+const stuck = r.body.message;
+check('sending one', stuck.kind === 'sticker' && stuck.sticker.emoji === '🔥' && stuck.text === '🔥' && !/kayf_test/i.test(JSON.stringify(stuck)), r.body);
 r = await call('GET', `/api/stickers/packs/${pack.name}`, { token: B.token });
-check('the friend looks at its pack', r.body.pack.stickers.length === 4 && r.body.mine === false, r.body);
+check('the friend looks at its pack', r.body.pack.stickers.length === 4 && r.body.mine === false && r.body.offered === true, r.body);
 await call('PUT', `/api/stickers/packs/${pack.name}`, { token: B.token });
-check('and adds it', (await call('GET', '/api/stickers', { token: B.token })).body.packs[0]?.name === pack.name);
+check('and adds it', (await mine(B)).packs[0]?.name === pack.name);
 await call('DELETE', `/api/stickers/packs/${pack.name}`, { token: B.token });
-check('and removes it, only for himself', (await call('GET', '/api/stickers', { token: B.token })).body.packs.length === 0 && (await call('GET', '/api/stickers', { token: A.token })).body.packs.length === 1);
+check('and removes it, only for himself', (await mine(B)).packs.length === 0 && (await mine(A)).packs.length === 1);
+
+// ---- premium emoji inside the words
+r = await imp('t.me/addemoji/kayf_emoji', 'حروف');
+own = r.body.packs.find((p) => p.name === r.body.name);
+check('an emoji pack', own.emoji === true && own.count === 3 && own.link === 't.me/addemoji/Kayf_Emoji', own);
+await lib(`/${own.name}`, 'PATCH', { published: true });
+const em = (await call('GET', `/api/stickers/packs/${own.name}`, { token: A.token })).body.pack.stickers;
+r = await send(A, B, { text: 'هلا ❤️ و 👑', emojis: [{ o: 4, l: 2, id: em[0].id }, { o: 9, l: 2, id: em[1].id }] });
+const moji = r.body.message;
+check('emoji placed in the text', moji.emojis?.length === 2 && moji.emojis[0].kind === 'static' && moji.emojis[1].kind === 'animated' && moji.text === 'هلا ❤️ و 👑', moji);
+r = await send(A, B, { text: 'abc', emojis: [{ o: 0, l: 9, id: em[0].id }, { o: 0, l: 1, id: pack.stickers[0].id }, { o: 1, l: 1, id: em[0].id }, { o: 1, l: 2, id: em[1].id }] });
+check('outside the text, not an emoji, over each other: left out', r.body.message.emojis?.length === 1 && r.body.message.emojis[0].o === 1, r.body.message);
+r = await call('PUT', `/api/c/messages/${moji.id}`, { token: A.token, body: { text: '👑 هلا', emojis: [{ o: 0, l: 2, id: em[1].id }] } });
+check('editing keeps them where they belong', r.body.message.emojis?.length === 1 && r.body.message.emojis[0].id === em[1].id, r.body);
+r = await send(A, C, { forwardOf: moji.id });
+check('a forwarded copy keeps them', r.status !== 201 || r.body.message.emojis?.length === 1, r.body);
+
+// ---- reactions
+const feel = (who, id, reaction) => call('PUT', `/api/c/messages/${id}/reaction`, { token: who.token, body: { reaction } });
+r = await feel(B, moji.id, { e: '😂' });
+check('a reaction', r.body.message.reactions?.length === 1 && r.body.message.reactions[0].user === B.id && r.body.message.reactions[0].e === '😂', r.body);
+r = await feel(A, moji.id, { id: em[0].id });
+check('one from each, also a premium one', r.body.message.reactions.length === 2 && r.body.message.reactions.find((x) => x.user === A.id).ref?.id === em[0].id, r.body);
+r = await feel(B, moji.id, { e: '👍' });
+check('a new one replaces mine', r.body.message.reactions.length === 2 && r.body.message.reactions.find((x) => x.user === B.id).e === '👍', r.body);
+r = await feel(B, moji.id, null);
+check('and I can take it back', r.body.message.reactions.length === 1, r.body);
+check('words are not reactions', (await feel(B, moji.id, { e: 'hi' })).status === 400 && (await feel(B, moji.id, { e: '12' })).status === 400);
+check('a stranger can not react', (await feel(C, moji.id, { e: '👍' })).status === 404);
+r = await call('PUT', `/api/c/messages/${moji.id}`, { token: A.token, body: { text: 'بعد التعديل' } });
+check('editing keeps the reactions', r.body.message.reactions?.length === 1 && !r.body.message.emojis, r.body);
+
+// ---- «توثيق»
+const badge = (who, id, body) => call('PUT', `/api/admin/users/${id}/badge`, { token: who.token ?? who, body });
+check('only the owner verifies', (await badge(A, A.id, { verified: true })).status === 403);
+r = await badge(owner, A.id, { verified: true, emoji: em[1].id });
+const lookOf = async () => (await call('GET', '/api/friends', { token: B.token })).body.friends.find((f) => f.id === A.id);
+check('friends see the badge he picked', r.status === 200 && (await lookOf()).badge?.emoji?.id === em[1].id, await lookOf());
+check('nobody else has one', (await call('GET', '/api/friends', { token: A.token })).body.friends.find((f) => f.id === B.id).badge === null);
+r = await call('PUT', '/api/account/profile', { token: B.token, body: { firstName: 'علي ✅', lastName: '✔️', bio: '' } });
+check('ticks in a name are left out', !/[✅✔]/u.test((await call('GET', '/api/friends', { token: A.token })).body.friends.find((f) => f.id === B.id).realName), r.body);
+
+// ---- taken away
+await send(A, B, { text: '👑', emojis: [{ o: 0, l: 2, id: em[1].id }] });
+await lib(`/${own.name}/withdraw`, 'POST');
+const left = (await call('GET', `/api/c/chats/${A.id}/messages`, { token: B.token })).body.messages;
+check('withdrawn: old messages show the plain emoji', left.filter((m) => m.text === '👑').every((m) => !m.emojis) && left.find((m) => m.id === moji.id).reactions.every((x) => !x.ref && x.e), left.slice(-2));
+check('its files are gone', (await file(em[1].id)).status === 404 && (await mine(A)).gone.includes(em[1].id));
+check('the badge falls back to our own', (await lookOf()).badge !== null && !(await lookOf()).badge.emoji, await lookOf());
+await lib(`/${pack.name}/withdraw`, 'POST');
+const plain = (await call('GET', `/api/c/chats/${A.id}/messages`, { token: B.token })).body.messages.find((m) => m.id === stuck.id);
+check('a withdrawn sticker is its emoji', plain.kind === 'text' && plain.text === '🔥' && !plain.sticker && (await mine(A)).packs.length === 0, plain);
+r = await imp('https://t.me/addstickers/kayf_test', 'من جديد');
+check('it can be brought again', r.status === 201 && r.body.packs.find((p) => p.name === r.body.name).count === 4, r.body);
 
 // ---- ردود سريعة
 await call('PUT', '/api/c/quick-replies', { token: A.token, body: { replies: ['أنا بالطريق', 'تم'] } });

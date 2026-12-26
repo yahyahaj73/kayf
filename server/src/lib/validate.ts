@@ -35,7 +35,19 @@ export const publicUsernameSchema = z
   );
 
 /** Private login name: never shown; same characters as the old usernames. */
-export const nameSchema = z.string().trim().min(1).max(40);
+/** ✓ ✔ ☑ ✅ in a name would look like «موثّق»: left out. */
+const noTicks = (s: string) =>
+  s.replace(/[\u2713\u2714\u2611\u2705\u{1F5F8}]\uFE0F?/gu, "").trim();
+export const lastNameSchema = z
+  .string()
+  .max(60)
+  .transform(noTicks)
+  .pipe(z.string().max(40));
+export const nameSchema = z
+  .string()
+  .max(60)
+  .transform(noTicks)
+  .pipe(z.string().min(1).max(40));
 export const bioSchema = z.string().trim().max(140);
 
 export const passwordSchema = z
@@ -43,6 +55,10 @@ export const passwordSchema = z
   .min(8, "password must be at least 8 characters")
   .max(128, "password is too long");
 
-export const displayNameSchema = z.string().trim().min(1).max(50);
+export const displayNameSchema = z
+  .string()
+  .max(70)
+  .transform(noTicks)
+  .pipe(z.string().min(1).max(50));
 
 export const uuidSchema = z.string().uuid();

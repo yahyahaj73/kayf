@@ -11,6 +11,8 @@ export interface Incoming {
   height: number;
   data: Buffer;
   still: Buffer | null;
+  /** One colour, painted like the text around it. */
+  tint: boolean;
 }
 
 const MAX_STICKERS = 200;
@@ -18,14 +20,14 @@ const MAX_FILE = 512 * 1024;
 const MAX_PACK = 40 * 1024 * 1024;
 const MAX_LOTTIE = 4 * 1024 * 1024;
 
-/** `t.me/addstickers/Name`, `tg://addstickers?set=Name` or just the name. */
+/** `t.me/addstickers/Name`, `t.me/addemoji/Name`, `tg://addstickers?set=Name` or just the name. */
 export function packName(link: string): string | null {
   const s = link.trim();
   const m =
-    /^(?:https?:\/\/)?(?:www\.)?(?:t|telegram)\.me\/addstickers\/([A-Za-z0-9_]{1,64})\/?(?:\?.*)?$/i.exec(
+    /^(?:https?:\/\/)?(?:www\.)?(?:t|telegram)\.me\/add(?:stickers|emoji)\/([A-Za-z0-9_]{1,64})\/?(?:\?.*)?$/i.exec(
       s,
     ) ??
-    /^tg:\/\/addstickers\?set=([A-Za-z0-9_]{1,64})$/i.exec(s) ??
+    /^tg:\/\/add(?:stickers|emoji)\?set=([A-Za-z0-9_]{1,64})$/i.exec(s) ??
     /^([A-Za-z][A-Za-z0-9_]{0,63})$/.exec(s);
   return m?.[1] ?? null;
 }
@@ -40,6 +42,7 @@ interface TgSticker extends TgFile {
   is_animated: boolean;
   is_video: boolean;
   thumbnail?: TgFile;
+  needs_repainting?: boolean;
 }
 
 const unavailable = () => new HttpError(502, "TELEGRAM_UNAVAILABLE");
@@ -119,6 +122,7 @@ async function one(s: TgSticker): Promise<Incoming | null> {
     height: side(s.height),
     data,
     still: still && isPicture(still) ? still : null,
+    tint: s.needs_repainting === true,
   };
 }
 
@@ -132,10 +136,12 @@ export function fetchPack(name: string) {
 }
 
 async function readPack(name: string) {
-  const set = await call<{ name: string; title: string; stickers: TgSticker[] }>(
-    "getStickerSet",
-    { name },
-  );
+  const set = await call<{
+    name: string;
+    title: string;
+    sticker_type?: string;
+    stickers: TgSticker[];
+  }>("getStickerSet", { name });
   const list = set.stickers.slice(0, MAX_STICKERS);
   const out: (Incoming | null)[] = new Array(list.length).fill(null);
   let next = 0;
@@ -153,6 +159,7 @@ async function readPack(name: string) {
   );
   return {
     name: /^[A-Za-z0-9_]{1,64}$/.test(set.name) ? set.name : name,
+    emoji: set.sticker_type === "custom_emoji",
     title: String(set.title).slice(0, 64) || name,
     stickers: out.filter((s): s is Incoming => !!s),
   };

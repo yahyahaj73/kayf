@@ -8,12 +8,7 @@ import { parse, uuidSchema } from "../../lib/validate";
 import { requireAuth, requirePasswordSet } from "../../middleware/auth";
 import { sendLimiter } from "../../middleware/rate-limit";
 import { extras } from "./extras";
-import {
-  accuracy,
-  kindInputs,
-  latitude,
-  longitude,
-} from "./kinds";
+import { accuracy, kindInputs, latitude, longitude, textEmojis } from "./kinds";
 import * as c from "./chats.service";
 
 /** Cloud chats API (`/api/c`). Every device of an account sees the same chats. */
@@ -89,6 +84,7 @@ cloudChatsRouter.post(
         /** Forwarding: the message being forwarded (the server adds the sender as their privacy allows). */
         forwardOf: uuidSchema.optional(),
         replyTo: uuidSchema.optional(),
+        emojis: textEmojis,
         ...kindInputs,
       }),
       req.body,
@@ -219,11 +215,49 @@ cloudChatsRouter.put(
   sendLimiter,
   asyncHandler(async (req, res) => {
     const { id } = parse(idParam, req.params);
-    const { text } = parse(
-      z.object({ text: z.string().trim().min(1).max(8000) }),
+    const { text, emojis } = parse(
+      z.object({
+        text: z.string().trim().min(1).max(8000),
+        emojis: textEmojis,
+      }),
       req.body,
     );
-    res.json({ message: await c.editMessage(req.user!.id, id, text) });
+    res.json({ message: await c.editMessage(req.user!.id, id, text, emojis) });
+  }),
+);
+
+cloudChatsRouter.put(
+  "/messages/:id/reaction",
+  sendLimiter,
+  asyncHandler(async (req, res) => {
+    const { id } = parse(idParam, req.params);
+    const { reaction } = parse(
+      z.object({
+        reaction: z
+          .union([
+            z.object({ id: uuidSchema }),
+            // One emoji of the keyboard.
+            z.object({
+              e: z
+                .string()
+                .max(24)
+                .regex(
+                  /^[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f]+$/u,
+                )
+                .regex(/\p{Extended_Pictographic}|\p{Regional_Indicator}/u),
+            }),
+          ])
+          .nullable(),
+      }),
+      req.body,
+    );
+    res.json({
+      message: await c.react(
+        req.user!.id,
+        id,
+        reaction && { e: "e" in reaction ? reaction.e : "", ...reaction },
+      ),
+    });
   }),
 );
 

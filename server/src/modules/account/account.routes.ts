@@ -3,6 +3,7 @@ import { z } from "zod";
 import { asyncHandler } from "../../lib/async-handler";
 import {
   bioSchema,
+  lastNameSchema,
   nameSchema,
   parse,
   publicUsernameSchema,
@@ -25,7 +26,7 @@ accountRouter.put(
     const body = parse(
       z.object({
         firstName: nameSchema,
-        lastName: z.string().trim().max(40).default(""),
+        lastName: lastNameSchema.default(""),
         bio: bioSchema.default(""),
       }),
       req.body,

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { asyncHandler } from "../../lib/async-handler";
 import {
   displayNameSchema,
+  lastNameSchema,
   nameSchema,
   parse,
   passwordSchema,
@@ -28,7 +29,7 @@ authRouter.post(
           loginName: z.string().max(64).optional(),
           username: publicUsernameSchema,
           firstName: nameSchema,
-          lastName: z.string().trim().max(40).optional(),
+          lastName: lastNameSchema.optional(),
           password: passwordSchema,
         }),
         // Older apps: a username and one display name.

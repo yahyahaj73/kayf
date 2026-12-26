@@ -38,6 +38,7 @@ const files = {
 };
 const st = (id, extra = {}) => ({ file_id: id, width: 512, height: 512, emoji: '😀', is_animated: false, is_video: false, ...extra });
 const sets = {
+  kayf_emoji: { name: 'Kayf_Emoji', title: '@me my emoji', sticker_type: 'custom_emoji', stickers: [st('still1', { emoji: '❤️' }), st('anim', { is_animated: true, emoji: '👑' }), st('still2', { emoji: '🅰️', needs_repainting: true })] },
   kayf_test: { name: 'Kayf_Test', title: 'حزمة تجربة', stickers: [st('still1'), st('still2', { emoji: '🔥' }), st('anim', { is_animated: true }), st('clip', { is_video: true, thumbnail: { file_id: 'clipstill' } }), st('junk'), st('evil', { is_animated: true })] },
 };
 export const seen = { map: 0, agents: new Set() };

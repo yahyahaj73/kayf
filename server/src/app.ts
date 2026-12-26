@@ -15,6 +15,7 @@ import {
 import { mountWebApp } from "./web";
 import { chatRouter } from "./modules/chat/chat.routes";
 import { mapRouter } from "./modules/map/map.routes";
+import { badgeRouter, libraryRouter } from "./modules/stickers/library.routes";
 import { stickersRouter } from "./modules/stickers/stickers.routes";
 import { cloudChatsRouter, liveRouter } from "./modules/cloud/chats.routes";
 import { cloudStoriesRouter } from "./modules/cloud/stories-memories.routes";
@@ -86,6 +87,8 @@ export function createApp() {
   // Many small pictures at once: their own limits.
   app.use("/api/map", mapRouter);
   app.use("/api/stickers", stickersRouter);
+  app.use("/api/admin/stickers", libraryRouter);
+  app.use("/api/admin/users", badgeRouter);
   // Encrypted attachments: raw bytes, before the JSON body parser.
   app.use("/api/chat/files", chatFilesRouter);
   // Encrypted backups: raw bytes, before the JSON body parser.

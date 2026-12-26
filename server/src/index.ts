@@ -5,6 +5,7 @@ import { pool } from "./db/pool";
 import { attachRealtime, onPresenceChange } from "./modules/chat/chat.realtime";
 import { announce } from "./modules/presence/presence.service";
 import { purgeOld, typing } from "./modules/chat/chat.service";
+import { loadCatalog } from "./modules/stickers/catalog";
 import { purgeStories } from "./modules/stories/stories.routes";
 import { purgeExpired } from "./modules/cloud/chats.service";
 import { purgeUnusedFiles } from "./modules/cloud/file-refs";
@@ -12,6 +13,7 @@ import { purgeUnfinishedFiles } from "./modules/cloud/files.routes";
 
 async function start() {
   await bootstrapOwner();
+  await loadCatalog();
   const app = createApp();
   const server = app.listen(config.port, () => {
     console.log(`Kayf API listening on :${config.port} (${config.env})`);

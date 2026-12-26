@@ -165,6 +165,22 @@ async function deliver(sub: Sub, note: Note) {
   }
 }
 
+/** «X تفاعل مع رسالتك»: no word about which message or how. */
+export async function notifyReaction(fromId: string, toId: string) {
+  if (await isMuted(toId, fromId)) return;
+  const locked = await queryOne(
+    "SELECT 1 FROM chat_state WHERE user_id = $1 AND peer_id = $2 AND locked",
+    [toId, fromId],
+  );
+  const name = locked ? null : await nameFor(toId, fromId);
+  await sendTo(toId, {
+    title: "كيف",
+    ...(name ? { from: name } : {}),
+    body: name ? `${name} تفاعل مع رسالتك` : "تفاعل جديد على رسالتك",
+    tag: `chat-${fromId}`,
+  });
+}
+
 /** Called when a message is stored for someone who isn't in the app right now. */
 export async function notifyNewMessage(senderId: string, recipientId: string) {
   // «كتم»: the message still arrives, silently.

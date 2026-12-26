@@ -1,3 +1,5 @@
+import { badgeOf } from "../stickers/catalog";
+
 /** Full row from the users table. Never send this to a client as-is. */
 export interface UserRow {
   id: string;
@@ -47,6 +49,7 @@ export function toSelfDto(u: UserRow) {
     color: u.profile_color ?? null,
     avatarV: u.avatar_v ?? null,
     coverV: u.cover_v ?? null,
+    badge: badgeOf(u.id),
   };
 }
 
@@ -54,7 +57,12 @@ export function toSelfDto(u: UserRow) {
 export function toPublicDto(
   u: Pick<UserRow, "id" | "username" | "display_name">,
 ) {
-  return { id: u.id, username: u.username, displayName: u.display_name };
+  return {
+    id: u.id,
+    username: u.username,
+    displayName: u.display_name,
+    badge: badgeOf(u.id),
+  };
 }
 
 /** What the owner sees in the control panel. No password, ever. */
@@ -67,6 +75,7 @@ export function toAdminDto(u: UserRow) {
     status: u.status,
     createdAt: u.created_at,
     approvedAt: u.approved_at,
+    badge: badgeOf(u.id),
     locked: !!u.locked_until && u.locked_until > new Date(),
   };
 }

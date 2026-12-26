@@ -1,6 +1,14 @@
 import { createHash, randomBytes, timingSafeEqual } from "crypto";
 import type { Extras } from "./extras";
-import { buildKind, KindBody, KindInput, MAX_ITEMS } from "./kinds";
+import {
+  buildKind,
+  checkEmojis,
+  KindBody,
+  KindInput,
+  MAX_ITEMS,
+  TextEmoji,
+} from "./kinds";
+import { emojiRef, EmojiRef, isWithdrawn, packId } from "../stickers/catalog";
 import { query, queryOne, transaction } from "../../db/pool";
 import {
   badRequest,
@@ -11,7 +19,7 @@ import {
 import { openJson, sealJson } from "../../lib/seal";
 import { isOnline, notify } from "../chat/chat.realtime";
 import { assertCanChat as assertFriends } from "../chat/chat.service";
-import { notifyNewMessage } from "../push/push.service";
+import { notifyNewMessage, notifyReaction } from "../push/push.service";
 import { defaultTimer } from "../account/privacy.routes";
 import { dropFiles } from "./file-refs";
 
@@ -23,13 +31,7 @@ import { dropFiles } from "./file-refs";
 export interface FileRef extends Extras {
   id: string;
   kind:
-    | "image"
-    | "video"
-    | "voice"
-    | "videonote"
-    | "audio"
-    | "sticker"
-    | "file";
+    "image" | "video" | "voice" | "videonote" | "audio" | "sticker" | "file";
   name: string;
   mime: string;
   size: number;
@@ -62,6 +64,15 @@ export interface Body extends KindBody {
   replyTo?: string;
   /** «معدّلة»: when. */
   editedAt?: number;
+  /** «الإيموجي المميز» inside the words. */
+  emojis?: TextEmoji[];
+  /** «التفاعل»: one per person; `id` = one of our emoji, `e` its plain form. */
+  reactions?: Record<string, Reaction>;
+}
+
+export interface Reaction {
+  e: string;
+  id?: string;
 }
 
 /** What the answer shows of the answered message (never stored: gone when that one is deleted). */
@@ -74,7 +85,9 @@ export interface ReplyPreview {
   file?: FileRef["kind"];
 }
 
-export interface MessageOut extends Body {
+export interface MessageOut extends Omit<Body, "emojis" | "reactions"> {
+  emojis?: (TextEmoji & Pick<EmojiRef, "kind" | "tint">)[];
+  reactions?: { user: string; e: string; ref?: EmojiRef }[];
   id: string;
   clientId: string;
   sender: string;
@@ -102,13 +115,34 @@ async function assertCanChat(me: string, peer: string) {
 export const pair = (a: string, b: string): [string, string] =>
   a < b ? [a, b] : [b, a];
 
-function toOut(r: Row): MessageOut {
+/** As phones may see it: packs under our own name, withdrawn ones as a plain emoji. */
+function tidy({ sticker, emojis, reactions, ...b }: Body) {
+  const known = emojis?.flatMap((x) => {
+    const ref = emojiRef(x.id);
+    return ref ? [{ ...x, kind: ref.kind, tint: ref.tint }] : [];
+  });
+  const felt = Object.entries(reactions ?? {}).map(([user, r]) => {
+    const ref = r.id ? emojiRef(r.id) : undefined;
+    return { user, e: r.e, ...(ref ? { ref } : {}) };
+  });
   return {
-    ...openJson<Body>(r.body),
+    ...b,
+    ...(sticker && !isWithdrawn(sticker.id)
+      ? { sticker: { ...sticker, pack: packId(sticker.pack) } }
+      : {}),
+    ...(known?.length ? { emojis: known } : {}),
+    ...(felt.length ? { reactions: felt } : {}),
+  };
+}
+
+function toOut(r: Row): MessageOut {
+  const body = tidy(openJson<Body>(r.body));
+  return {
+    ...body,
     id: r.id,
     clientId: r.client_id,
     sender: r.sender_id,
-    kind: r.kind,
+    kind: r.kind === "sticker" && !body.sticker ? "text" : r.kind,
     at: r.created_at.getTime(),
     expiresAt: r.expires_at ? r.expires_at.getTime() : null,
   };
@@ -229,7 +263,12 @@ export async function insertMessage(
   const out = (await withReplies([toOut(row)]))[0]!;
   // A chat I had deleted comes back with the new message (Telegram does the same).
   broadcast(me, peer, "msg", out);
-  if (opts.push && peer !== me && !isOnline(peer) && !(await isArchived(peer, me)))
+  if (
+    opts.push &&
+    peer !== me &&
+    !isOnline(peer) &&
+    !(await isArchived(peer, me))
+  )
     void notifyNewMessage(me, peer).catch((e) =>
       console.error("push failed:", (e as Error).message),
     );
@@ -266,6 +305,7 @@ export async function sendMessage(
     storyReply?: boolean;
     forwardOf?: string;
     replyTo?: string;
+    emojis?: TextEmoji[];
   } & KindInput,
 ): Promise<{ message: MessageOut; liveToken?: string }> {
   await assertCanChat(me, peer);
@@ -284,6 +324,7 @@ export async function sendMessage(
     input = {
       clientId: input.clientId,
       text: b.text,
+      emojis: b.emojis,
       file: b.file,
       forwardOf: src.id,
     };
@@ -331,8 +372,10 @@ export async function sendMessage(
     );
   }
   await applyDefaultTimer(me, peer);
+  const emojis = input.text ? checkEmojis(input.text, input.emojis) : undefined;
   const body: Body = {
     ...(input.text ? { text: input.text } : {}),
+    ...(emojis ? { emojis } : {}),
     ...(input.file ? { file: input.file } : {}),
     ...(input.storyReply ? { storyReply: true } : {}),
     ...(fwd ? { fwd } : {}),
@@ -398,7 +441,12 @@ async function changeBody(
 export const EDIT_MS = 48 * 3600_000;
 
 /** «تعديل»: my own text, within two days (any time in my own chat). */
-export async function editMessage(me: string, id: string, text: string) {
+export async function editMessage(
+  me: string,
+  id: string,
+  text: string,
+  list?: TextEmoji[],
+) {
   const r = await messageRow(me, id);
   if (r.sender_id !== me) throw forbidden("NOT_YOUR_MESSAGE");
   if (r.peer !== me) await assertCanChat(me, r.peer);
@@ -406,10 +454,44 @@ export async function editMessage(me: string, id: string, text: string) {
     throw badRequest("CANNOT_EDIT");
   if (r.peer !== me && Date.now() - r.created_at.getTime() > EDIT_MS)
     throw badRequest("TOO_LATE_TO_EDIT");
+  const emojis = checkEmojis(text, list);
   const out = await changeBody(id, (b) =>
-    b.text === text ? null : { ...b, text, editedAt: Date.now() },
+    b.text === text &&
+    JSON.stringify(b.emojis ?? null) === JSON.stringify(emojis ?? null)
+      ? null
+      : { ...b, text, emojis, editedAt: Date.now() },
   );
   return out ?? toOut(r);
+}
+
+/** «التفاعل»: mine on this message (one at a time); null takes it away. */
+export async function react(me: string, id: string, r: Reaction | null) {
+  const row = await messageRow(me, id);
+  if (row.kind === "system" || row.kind === "call")
+    throw badRequest("CANNOT_REACT");
+  if (row.peer !== me) await assertCanChat(me, row.peer);
+  if (await isHidden(me, id)) throw notFound("MESSAGE_NOT_FOUND");
+  const ref = r?.id ? emojiRef(r.id) : undefined;
+  if (r?.id && !ref) throw badRequest("STICKER_NOT_FOUND");
+  const next = r && (ref ? { e: ref.emoji, id: ref.id } : { e: r.e });
+  const out = await changeBody(id, (b) => {
+    const { [me]: before, ...others } = b.reactions ?? {};
+    if (JSON.stringify(before ?? null) === JSON.stringify(next)) return null;
+    return {
+      ...b,
+      reactions: next ? { ...others, [me]: next } : others,
+    };
+  });
+  // Only the writer hears about it, and only when the app is closed there.
+  if (
+    out &&
+    next &&
+    row.sender_id !== me &&
+    !isOnline(row.sender_id) &&
+    !(await isArchived(row.sender_id, me))
+  )
+    void notifyReaction(me, row.sender_id).catch(() => undefined);
+  return out ?? toOut(row);
 }
 
 /** «قائمة المهام»: either of us ticks a line or adds one. */

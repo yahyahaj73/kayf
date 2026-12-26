@@ -2,6 +2,7 @@ import { z } from "zod";
 import { queryOne } from "../../db/pool";
 import { badRequest } from "../../lib/http-error";
 import { uuidSchema } from "../../lib/validate";
+import { emojiRef, isWithdrawn } from "../stickers/catalog";
 import { areFriends } from "../social/social.service";
 
 /** What a message can carry besides text and files. */
@@ -37,6 +38,40 @@ export interface Sticker {
   kind: "static" | "animated" | "video";
   width: number;
   height: number;
+}
+
+/** An emoji of the owner's packs inside the words: `l` characters from `o` are its plain form. */
+export interface TextEmoji {
+  o: number;
+  l: number;
+  id: string;
+}
+export const textEmojis = z
+  .array(
+    z.object({
+      o: z.number().int().min(0).max(8000),
+      l: z.number().int().min(1).max(32),
+      id: uuidSchema,
+    }),
+  )
+  .max(200)
+  .optional();
+
+/** In order, inside the text, not over each other, and really ours; null = none. */
+export function checkEmojis(
+  text: string,
+  list: TextEmoji[] | undefined,
+): TextEmoji[] | undefined {
+  if (!list?.length) return undefined;
+  let end = 0;
+  const ok = [...list]
+    .sort((a, b) => a.o - b.o)
+    .filter((e) => {
+      if (e.o < end || e.o + e.l > text.length || !emojiRef(e.id)) return false;
+      end = e.o + e.l;
+      return true;
+    });
+  return ok.length ? ok : undefined;
 }
 
 export const LIVE_MINUTES = [15, 60, 480];
@@ -159,7 +194,7 @@ export async function buildKind(
       "SELECT id, pack, emoji, kind, width, height FROM stickers WHERE id = $1",
       [i.sticker],
     );
-    if (!s) throw badRequest("STICKER_NOT_FOUND");
+    if (!s || isWithdrawn(s.id)) throw badRequest("STICKER_NOT_FOUND");
     return { kind: "sticker", body: { text: s.emoji, sticker: s } };
   }
   return null;

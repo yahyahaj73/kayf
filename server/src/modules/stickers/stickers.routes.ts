@@ -1,16 +1,15 @@
 import express, { Request, Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
-import { config } from "../../config";
-import { query, queryOne, transaction } from "../../db/pool";
+import { query, queryOne } from "../../db/pool";
 import { asyncHandler } from "../../lib/async-handler";
-import { HttpError, badRequest, notFound } from "../../lib/http-error";
-import { assertRoom } from "../../lib/storage";
+import { badRequest, notFound } from "../../lib/http-error";
 import { parse, uuidSchema } from "../../lib/validate";
 import { requireAuth, requirePasswordSet } from "../../middleware/auth";
-import { fetchPack, isPicture, packName } from "./telegram";
+import { packId, packTitle, withdrawnIds } from "./catalog";
+import { isPicture } from "./telegram";
 
-/** «ملصقات»: packs from Telegram links; each person keeps a list of packs. */
+/** «ملصقات»: packs offered by the owner; each person keeps a list of packs. */
 export const stickersRouter = Router();
 const limited = (windowMs: number, limit: number) =>
   rateLimit({
@@ -34,16 +33,18 @@ const MAX_PACKS = 100;
 async function packs(names: string[]) {
   const rows = await query<{
     pack: string;
-    title: string;
+    label: string;
+    is_emoji: boolean;
     id: string;
     emoji: string;
     kind: string;
     width: number;
     height: number;
+    tint: boolean;
   }>(
-    `SELECT s.pack, p.title, s.id, s.emoji, s.kind, s.width, s.height
+    `SELECT s.pack, p.label, p.emoji AS is_emoji, s.id, s.emoji, s.kind, s.width, s.height, s.tint
        FROM stickers s JOIN sticker_packs p ON p.name = s.pack
-      WHERE s.pack = ANY ($1) ORDER BY s.idx`,
+      WHERE s.pack = ANY ($1) AND p.withdrawn_at IS NULL ORDER BY s.idx`,
     [names],
   );
   return names
@@ -51,11 +52,36 @@ async function packs(names: string[]) {
       const mine = rows.filter((r) => r.pack === name);
       return {
         name,
-        title: mine[0]?.title ?? name,
-        stickers: mine.map(({ title: _t, ...s }) => s),
+        title: packTitle(mine[0]?.label ?? ""),
+        label: mine[0]?.label ?? "",
+        emoji: !!mine[0]?.is_emoji,
+        stickers: mine.map(({ label: _l, is_emoji: _e, ...s }) => s),
       };
     })
     .filter((p) => p.stickers.length);
+}
+
+/** «اقتراحات شات كيف»: what the owner offers, with its first few. */
+async function suggested() {
+  const rows = await query<{
+    name: string;
+    label: string;
+    emoji: boolean;
+    count: number;
+  }>(
+    `SELECT name, label, emoji, (SELECT count(*)::int FROM stickers s WHERE s.pack = p.name) AS count
+       FROM sticker_packs p WHERE published AND withdrawn_at IS NULL ORDER BY pos, added_at DESC`,
+  );
+  const first = await query<{ pack: string }>(
+    `SELECT id, pack, emoji, kind, width, height, tint FROM stickers
+      WHERE idx < 5 AND pack = ANY ($1) ORDER BY idx`,
+    [rows.map((r) => r.name)],
+  );
+  return rows.map((r) => ({
+    ...r,
+    title: packTitle(r.label),
+    preview: first.filter((s) => s.pack === r.name),
+  }));
 }
 
 async function add(userId: string, name: string) {
@@ -80,7 +106,10 @@ stickersRouter.get(
     );
     res.json({
       packs: await packs(mine.map((m) => m.pack)),
-      canImport: !!config.telegram.token,
+      // Bringing packs from links is the owner's (library.routes.ts).
+      canImport: false,
+      suggested: await suggested(),
+      gone: withdrawnIds(),
     });
   }),
 );
@@ -89,57 +118,17 @@ stickersRouter.get(
   "/packs/:name",
   asyncHandler(async (req, res) => {
     const { name } = parse(nameParam, req.params);
-    const [pack] = await packs([name]);
+    const [pack] = await packs([packId(name)]);
     if (!pack) throw notFound("PACK_NOT_FOUND");
     const mine = await queryOne(
       "SELECT 1 FROM user_sticker_packs WHERE user_id = $1 AND pack = $2",
-      [req.user!.id, name],
+      [req.user!.id, pack.name],
     );
-    res.json({ pack, mine: !!mine });
-  }),
-);
-
-stickersRouter.post(
-  "/import",
-  limited(3600_000, 20),
-  asyncHandler(async (req, res) => {
-    const { link } = parse(
-      z.object({ link: z.string().min(1).max(300) }),
-      req.body,
+    const offered = await queryOne(
+      "SELECT 1 FROM sticker_packs WHERE name = $1 AND published",
+      [pack.name],
     );
-    const name = packName(link);
-    if (!name) throw badRequest("NOT_A_PACK_LINK");
-    // Already here (whatever the capitals in the link).
-    let have = await queryOne<{ name: string }>(
-      "SELECT name FROM sticker_packs WHERE lower(name) = lower($1)",
-      [name],
-    );
-    if (!have) {
-      if (!config.telegram.token) throw new HttpError(503, "STICKERS_OFF");
-      const pack = await fetchPack(name);
-      if (!pack.stickers.length) throw notFound("PACK_NOT_FOUND");
-      const bytes = pack.stickers.reduce(
-        (n, s) => n + s.data.length + (s.still?.length ?? 0),
-        0,
-      );
-      await assertRoom(bytes);
-      await transaction(async (db) => {
-        const made = await db.query(
-          "INSERT INTO sticker_packs (name, title) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING name",
-          [pack.name, pack.title],
-        );
-        if (!made.rows.length) return; // someone else brought it meanwhile
-        for (const [i, s] of pack.stickers.entries())
-          await db.query(
-            `INSERT INTO stickers (pack, idx, emoji, kind, width, height, data, still)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-            [pack.name, i, s.emoji, s.kind, s.width, s.height, s.data, s.still],
-          );
-      });
-      have = { name: pack.name };
-    }
-    await add(req.user!.id, have.name);
-    res.status(201).json({ pack: (await packs([have.name]))[0] });
+    res.json({ pack, mine: !!mine, offered: !!offered });
   }),
 );
 
@@ -147,8 +136,12 @@ stickersRouter.put(
   "/packs/:name",
   asyncHandler(async (req, res) => {
     const { name } = parse(nameParam, req.params);
-    if (!(await queryOne("SELECT 1 FROM sticker_packs WHERE name = $1", [name])))
-      throw notFound("PACK_NOT_FOUND");
+    // Only what the owner offers (he may use any of his).
+    const ok = await queryOne(
+      "SELECT 1 FROM sticker_packs WHERE name = $1 AND withdrawn_at IS NULL AND (published OR $2)",
+      [name, req.user!.role === "owner"],
+    );
+    if (!ok) throw notFound("PACK_NOT_FOUND");
     await add(req.user!.id, name);
     res.json({ ok: true });
   }),
@@ -177,7 +170,8 @@ stickersRouter.get(
       still: Buffer | null;
     }>("SELECT kind, data, still FROM stickers WHERE id = $1", [id]);
     const still = req.query.still === "1";
-    if (!s || (still && !s.still)) throw notFound("STICKER_NOT_FOUND");
+    if (!s || !s.data.length || (still && !s.still))
+      throw notFound("STICKER_NOT_FOUND");
     const data = still ? s.still! : s.data;
     res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
     if (isPicture(data)) {
